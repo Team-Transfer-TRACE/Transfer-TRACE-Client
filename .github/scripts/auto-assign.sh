@@ -59,6 +59,28 @@ apply_label() {
   fi
 }
 
+# 담당자 라벨을 현재 담당자와 맞춘다. 담당자가 바뀌면 이전 담당자의 라벨은 뗀다.
+sync_member_labels() {
+  local item changes op label
+  item=$(gh api "repos/$REPO/issues/$NUMBER")
+  changes=$(jq -r --argjson m "$MEMBER_LABELS" '
+    [.labels[].name] as $current
+    | [.assignees[].login | $m[.] // empty] as $wanted
+    | (($wanted - $current)[] | "add\t" + .),
+      ([$m[]] - $wanted | .[] | select(. as $l | $current | index($l)) | "remove\t" + .)
+  ' <<< "$item")
+  [ -n "$changes" ] || return 0
+  while IFS=$'\t' read -r op label; do
+    if [ "$op" = "add" ]; then
+      gh api "repos/$REPO/issues/$NUMBER/labels" -f "labels[]=$label" > /dev/null
+      echo "담당자 라벨 추가: $label"
+    else
+      gh api -X DELETE "repos/$REPO/issues/$NUMBER/labels/$(jq -rn --arg l "$label" '$l | @uri')" > /dev/null
+      echo "담당자 라벨 제거: $label"
+    fi
+  done <<< "$changes"
+}
+
 request_reviewers() {
   local requested reviewed existing need picked args=()
   if [ "$(event '.pull_request.draft')" = "true" ]; then
@@ -76,7 +98,7 @@ request_reviewers() {
     return
   fi
 
-  picked=$(tr ' ' '\n' <<< "$WEB_MEMBERS" | sed '/^$/d' \
+  picked=$(jq -r 'keys[]' <<< "$MEMBER_LABELS" \
     | grep -vxF -e "$AUTHOR" -f <(printf '%s\n' "${existing:-$AUTHOR}") | sort -R | head -n "$need" || true)
   [ -n "$picked" ] || { echo "지정할 리뷰어가 없습니다."; return; }
   while IFS= read -r login; do args+=(-f "reviewers[]=$login"); done <<< "$picked"
@@ -87,6 +109,16 @@ request_reviewers() {
 # 이벤트 발생 뒤에 바뀌었을 수 있으므로 담당자·라벨은 현재 값을 조회한다.
 ITEM=$(gh api "repos/$REPO/issues/$NUMBER")
 
-if [ "$ACTION" = "opened" ]; then assign_author; fi
-if [ "$ACTION" = "opened" ] || [ "$ACTION" = "edited" ]; then apply_label; fi
-if [ "$IS_PR" = "true" ] && [ "$ACTION" != "edited" ]; then request_reviewers; fi
+case "$ACTION" in
+  opened)
+    assign_author
+    apply_label
+    sync_member_labels
+    ;;
+  edited) apply_label ;;
+  assigned | unassigned) sync_member_labels ;;
+esac
+
+if [ "$IS_PR" = "true" ]; then
+  case "$ACTION" in opened | ready_for_review) request_reviewers ;; esac
+fi

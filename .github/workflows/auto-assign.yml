@@ -2,9 +2,9 @@ name: 이슈·PR 자동 지정
 
 on:
   issues:
-    types: [opened, edited]
+    types: [opened, edited, assigned, unassigned]
   pull_request:
-    types: [opened, edited, ready_for_review]
+    types: [opened, edited, ready_for_review, assigned, unassigned]
 
 permissions: {}
 
@@ -38,7 +38,13 @@ jobs:
       - name: 자동 지정
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # 팀원이 바뀌면 이 목록을 수정한다.
-          WEB_MEMBERS: ychany yumin-kim2 comehere43 Junho73
+          # GitHub 아이디와 담당자 라벨. 팀원이 바뀌면 이 목록과 레포의 라벨을 함께 수정한다.
+          MEMBER_LABELS: |
+            {
+              "ychany": "🐧 영찬",
+              "yumin-kim2": "🐰 유민",
+              "comehere43": "🦊 세영",
+              "Junho73": "🐯 준호"
+            }
           REVIEWER_COUNT: "2"
         run: bash .github/scripts/auto-assign.sh
