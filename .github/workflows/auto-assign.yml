@@ -1,0 +1,44 @@
+name: 이슈·PR 자동 지정
+
+on:
+  issues:
+    types: [opened, edited]
+  pull_request:
+    types: [opened, edited, ready_for_review]
+
+permissions: {}
+
+# 같은 이슈·PR의 이벤트는 하나씩 처리하고, 대기 중인 실행을 취소하지 않는다.
+concurrency:
+  group: auto-assign-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  assign:
+    name: 담당자·라벨·리뷰어 지정
+    # 포크와 Dependabot PR은 토큰에 쓰기 권한이 없어 제외한다.
+    # 수정 이벤트는 제목이 바뀐 경우에만 처리한다.
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name == 'issues' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.action != 'edited' || github.event.changes.title)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # 담당자·라벨 지정
+      pull-requests: write # 리뷰어 지정
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: 자동 지정
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 팀원이 바뀌면 이 목록을 수정한다.
+          WEB_MEMBERS: ychany yumin-kim2 comehere43 Junho73
+          REVIEWER_COUNT: "2"
+        run: bash .github/scripts/auto-assign.sh
