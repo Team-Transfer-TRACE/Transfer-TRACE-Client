@@ -14,9 +14,13 @@ fi
 DISCORD_API="https://discord.com/api/v10"
 REPO="$GITHUB_REPOSITORY"
 REPO_NAME="${REPO#*/}"
+AUTO_REVIEWER_COUNT=2 # auto-assign.yml의 REVIEWER_COUNT와 같게 유지한다.
+WAIT_SECONDS="${WAIT_SECONDS:-5}"
 [ -n "${DISCORD_USER_MAP:-}" ] || DISCORD_USER_MAP='{}'
 
 event() { jq -r "$1" "$GITHUB_EVENT_PATH"; }
+# 자동 지정된 리뷰어·라벨은 이벤트 JSON에 없으므로 PR의 현재 값을 조회해 읽는다.
+live() { jq -r "$1" <<< "$PR_JSON"; }
 
 ACTION=$(event '.action')
 PR_NUMBER=$(event '.pull_request.number')
@@ -65,8 +69,8 @@ join_lines() { paste -sd ',' - | sed 's/,/, /g'; }
 
 reviewer_text() {
   local logins teams out=""
-  logins=$(event '.pull_request.requested_reviewers[]?.login')
-  teams=$(event '.pull_request.requested_teams[]?.name')
+  logins=$(live '.requested_reviewers[]?.login')
+  teams=$(live '.requested_teams[]?.name')
   while IFS= read -r l; do [ -z "$l" ] || out+="$(mention "$l")"$'\n'; done <<< "$logins"
   while IFS= read -r t; do [ -z "$t" ] || out+="@$t"$'\n'; done <<< "$teams"
   [ -n "$out" ] || { echo "없음"; return; }
@@ -75,7 +79,7 @@ reviewer_text() {
 
 label_text() {
   local labels
-  labels=$(event '[.pull_request.labels[]?.name] | join(", ")')
+  labels=$(live '[.labels[]?.name] | join(", ")')
   echo "${labels:-없음}"
 }
 
@@ -143,6 +147,21 @@ message_json() {
   jq -n --arg c "$1" '{content: $c, allowed_mentions: {parse: ["users"]}}'
 }
 
+# 기본 토큰으로 지정한 리뷰어는 review_requested 이벤트를 만들지 않아 나중에 알 수 없다.
+# 자동 지정 워크플로가 있으면, 카드를 만들기 전에 리뷰어가 지정될 때까지 최대 60초 기다린다.
+wait_for_reviewers() {
+  [ -f .github/scripts/auto-assign.sh ] || return 0
+  case "$ACTION" in opened | ready_for_review) ;; *) return 0 ;; esac
+  for _ in {1..12}; do
+    [ "$(live '.requested_reviewers | length')" -lt "$AUTO_REVIEWER_COUNT" ] || return 0
+    sleep "$WAIT_SECONDS"
+    PR_JSON=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+  done
+  echo "::warning::리뷰어 자동 지정을 기다렸지만 ${AUTO_REVIEWER_COUNT}명이 되지 않아 현재 상태로 알립니다."
+}
+
+PR_JSON=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+
 # ---------- 저장된 Discord 메타데이터 조회 ----------
 
 # 조회 실패를 "저장된 정보 없음"으로 오해하면 카드가 중복되므로, 조회와 파싱을 분리해 조회 실패 시 종료한다.
@@ -167,7 +186,8 @@ if [ -z "$META" ]; then
     echo "Draft PR; waiting for ready_for_review."; exit 0
   fi
 
-  INITIAL_REVIEWERS=$(event '[.pull_request.requested_reviewers[]?.login]' | jq -c .)
+  wait_for_reviewers
+  INITIAL_REVIEWERS=$(live '[.requested_reviewers[]?.login]' | jq -c .)
 
   # 이전 실행이 Discord 생성 후 중간에 실패했다면(댓글 저장 실패 등) 채널에 카드가 남아 있다.
   # 새로 만들기 전에 최근 100개 메시지에서 이 PR 링크를 가진 봇 메시지를 찾아 재사용해, 재실행해도 중복이 생기지 않게 한다.
