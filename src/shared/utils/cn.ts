@@ -1,14 +1,15 @@
 import { clsx, type ClassValue } from "clsx";
-import { extendTailwindMerge } from "tailwind-merge";
+import { extendTailwindMerge, validators } from "tailwind-merge";
 
-// globals.css에 추가한 토큰을 등록한다.
-// 등록하지 않으면 text-body 같은 글자 크기를 색상으로 오해해 text-primary와 함께 쓸 때 지운다.
+// 토큰을 이름이 아닌 접두사로 등록해, globals.css에 토큰을 추가해도 이 파일은 수정하지 않는다.
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
-      text: ["title", "heading", "body", "caption"],
-      radius: ["control", "card"],
-      shadow: ["card", "overlay"],
+      radius: [validators.isAnyNonArbitrary],
+    },
+    classGroups: {
+      "font-size": [{ typo: [validators.isAny] }],
+      shadow: [{ shadow: [{ elevation: [validators.isAny] }] }],
     },
   },
 });

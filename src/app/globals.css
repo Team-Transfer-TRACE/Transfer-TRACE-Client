@@ -2,8 +2,7 @@
 
 /*
  * 디자인 토큰
- * 피그마 확정 전 임시 값이다. 확정되면 이름은 유지하고 값만 바꾼다.
- * text, radius, shadow 토큰을 추가하면 src/shared/utils/cn.ts에도 이름을 등록한다.
+ * 피그마 확정 전 임시 값이다. 확정되면 피그마의 이름과 값에 맞춰 바꾼다.
  */
 @theme {
   /* 글꼴 */
@@ -11,37 +10,57 @@
     "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
     system-ui, sans-serif;
 
-  /* 색상 */
-  --color-background: #ffffff;
-  --color-surface: #f5f5f5;
-  --color-foreground: #171717;
-  --color-muted: #737373;
-  --color-border: #e5e5e5;
-  --color-primary: #171717;
-  --color-on-primary: #ffffff;
-  --color-danger: #dc2626;
+  /* 색상: Tailwind 기본 팔레트를 비우고 피그마 팔레트만 사용한다. */
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-black: #000000;
 
-  /* 타이포그래피 */
-  --text-title: 1.5rem;
-  --text-title--line-height: 1.4;
-  --text-title--font-weight: 700;
-  --text-heading: 1.25rem;
-  --text-heading--line-height: 1.4;
-  --text-heading--font-weight: 600;
-  --text-body: 1rem;
-  --text-body--line-height: 1.6;
-  --text-body--font-weight: 400;
-  --text-caption: 0.875rem;
-  --text-caption--line-height: 1.5;
-  --text-caption--font-weight: 400;
+  --color-gray-50: #fafafa;
+  --color-gray-100: #f5f5f5;
+  --color-gray-200: #e5e5e5;
+  --color-gray-500: #737373;
+  --color-gray-800: #262626;
+  --color-gray-900: #171717;
+
+  --color-blue-100: #dbeafe;
+  --color-blue-600: #2563eb;
+  --color-blue-700: #1d4ed8;
+
+  --color-red-100: #fee2e2;
+  --color-red-600: #dc2626;
 
   /* 모서리 */
   --radius-control: 0.5rem;
   --radius-card: 0.75rem;
 
-  /* 그림자 */
-  --shadow-card: 0 1px 3px rgb(0 0 0 / 0.1);
-  --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.15);
+  /* 그림자: 그림자 색상 클래스(shadow-blue-600)와 구분되도록 elevation을 붙인다. */
+  --shadow-elevation-1: 0 1px 3px rgb(0 0 0 / 0.1);
+  --shadow-elevation-2: 0 8px 24px rgb(0 0 0 / 0.15);
+}
+
+/* 타이포그래피: 글자색 클래스(text-gray-800)와 구분되도록 typo를 붙인다. */
+@utility typo-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+@utility typo-heading {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+@utility typo-body {
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+@utility typo-caption {
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.5;
 }
 
 @layer base {
@@ -50,6 +69,6 @@
   }
 
   body {
-    @apply bg-background text-body text-foreground antialiased;
+    @apply typo-body bg-white text-gray-900 antialiased;
   }
 }
