@@ -5,11 +5,11 @@ import type { ReactNode } from "react";
 
 import { getQueryClient } from "@/shared/api/getQueryClient";
 
-type QueryProviderProps = {
+interface QueryProviderProps {
   children: ReactNode;
-};
+}
 
-export default function QueryProvider({ children }: QueryProviderProps) {
+export function QueryProvider({ children }: QueryProviderProps) {
   return (
     <QueryClientProvider client={getQueryClient()}>
       {children}

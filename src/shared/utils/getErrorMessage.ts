@@ -8,13 +8,13 @@ import {
 } from "@/shared/constants/errorMessages";
 import type { ApiResponse } from "@/shared/types/api";
 
-export function getErrorMessage(error: unknown) {
+export const getErrorMessage = (error: unknown) => {
   if (isNetworkError(error)) return NETWORK_ERROR_MESSAGE;
   if (isTimeoutError(error)) return TIMEOUT_ERROR_MESSAGE;
 
   if (isHTTPError<ApiResponse<null>>(error) && typeof error.data === "object") {
-    return API_ERROR_MESSAGES[error.data.code] ?? DEFAULT_ERROR_MESSAGE;
+    return API_ERROR_MESSAGES[error.data?.code] ?? DEFAULT_ERROR_MESSAGE;
   }
 
   return DEFAULT_ERROR_MESSAGE;
-}
+};

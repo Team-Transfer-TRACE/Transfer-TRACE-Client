@@ -5,14 +5,14 @@ const MAX_RETRY_COUNT = 1;
 
 let browserQueryClient: QueryClient | undefined;
 
-function shouldRetry(failureCount: number, error: Error) {
+const shouldRetry = (failureCount: number, error: Error) => {
   if (isHTTPError(error) && error.response.status < 500) return false;
 
   return failureCount < MAX_RETRY_COUNT;
-}
+};
 
-function createQueryClient() {
-  return new QueryClient({
+const createQueryClient = () =>
+  new QueryClient({
     defaultOptions: {
       queries: {
         staleTime: 60 * 1000,
@@ -20,11 +20,10 @@ function createQueryClient() {
       },
     },
   });
-}
 
-export function getQueryClient() {
+export const getQueryClient = () => {
   if (typeof window === "undefined") return createQueryClient();
 
   browserQueryClient ??= createQueryClient();
   return browserQueryClient;
-}
+};
