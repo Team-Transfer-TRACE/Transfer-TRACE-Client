@@ -47,30 +47,33 @@ src/
 
 ## 코드 컨벤션
 
-| 대상              | 규칙                          | 예시                       |
-| ----------------- | ----------------------------- | -------------------------- |
-| 폴더              | `kebab-case`                  | `wish-card/`               |
-| 컴포넌트 파일     | `PascalCase.tsx`              | `WishCard.tsx`             |
-| 훅·유틸 파일      | `camelCase.ts`                | `useAuth.ts`               |
-| 컴포넌트          | `function` + default export   | 아래 예시                  |
-| 유틸 함수         | `function`                    | `function formatDate() {}` |
-| 타입              | `type`, 이름 끝에 `T` 안 붙임 | `type User = {}`           |
-| 받는 이벤트 props | `on-`                         | `onClick`                  |
-| 내부 이벤트 함수  | `handle-`                     | `handleClick`              |
-| API 함수          | HTTP 메서드로 시작            | `getUser`, `postWish`      |
+| 대상                      | 규칙                      | 예시                                 |
+| ------------------------- | ------------------------- | ------------------------------------ |
+| 폴더                      | `kebab-case`              | `wish-card/`                         |
+| 컴포넌트 파일             | `PascalCase.tsx`          | `WishCard.tsx`                       |
+| 훅·유틸 파일              | `camelCase.ts`            | `useAuth.ts`                         |
+| 컴포넌트                  | `function` + named export | `export function WishCard() {}`      |
+| 훅                        | `function` + named export | `export function useAuth() {}`       |
+| 유틸 함수                 | 화살표 함수               | `const formatDate = () => {}`        |
+| 객체·Props 타입           | `interface`               | `interface WishCardProps {}`         |
+| 유니온·튜플 등 그 외 타입 | `type`                    | `type Status = "correct" \| "wrong"` |
+| 타입 이름                 | 끝에 `T`를 붙이지 않음    | `User`                               |
+| 받는 이벤트 props         | `on-`                     | `onClick`                            |
+| 내부 이벤트 함수          | `handle-`, 화살표 함수    | `handleClick`                        |
+| API 함수                  | HTTP 메서드로 시작        | `getUser`, `postWish`                |
 
-`page.tsx`, `layout.tsx`처럼 Next.js가 정한 파일 이름은 그대로 사용합니다.
+`page.tsx`, `layout.tsx`처럼 Next.js가 정한 파일은 이름을 그대로 쓰고, 컴포넌트를 default export로 내보냅니다. Next.js가 요구하는 방식이기 때문입니다.
 
 ```tsx
-type WishCardProps = {
+interface WishCardProps {
   title: string;
   onSelect: () => void;
-};
+}
 
-export default function WishCard({ title, onSelect }: WishCardProps) {
-  function handleClick() {
+export function WishCard({ title, onSelect }: WishCardProps) {
+  const handleClick = () => {
     onSelect();
-  }
+  };
 
   return <button onClick={handleClick}>{title}</button>;
 }
