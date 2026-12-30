@@ -10,7 +10,8 @@
     "lint:fix": "eslint . --fix --max-warnings 0",
     "format": "prettier . --write",
     "format:check": "prettier . --check",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "api:generate": "orval --config ./orval.config.ts && prettier --write src/shared/api/generated/sample"
   },
   "dependencies": {
     "next": "16.5.3",
@@ -25,6 +26,7 @@
     "eslint-config-next": "16.5.3",
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-perfectionist": "^5.14.0",
+    "orval": "^8.57.0",
     "prettier": "3.10.3",
     "typescript": "^5"
   },
