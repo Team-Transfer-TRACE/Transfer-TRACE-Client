@@ -2,7 +2,8 @@
 
 /*
  * 디자인 토큰
- * 피그마 확정 전 임시 값이다. 확정되면 피그마의 이름과 값에 맞춰 바꾼다.
+ * 색상은 피그마 팔레트와 같은 이름과 값을 사용한다.
+ * 타이포그래피, 모서리, 그림자는 아직 임시 값이다.
  */
 @theme {
   /* 글꼴 */
@@ -13,21 +14,53 @@
   /* 색상: Tailwind 기본 팔레트를 비우고 피그마 팔레트만 사용한다. */
   --color-*: initial;
   --color-white: #ffffff;
-  --color-black: #000000;
 
-  --color-gray-50: #fafafa;
-  --color-gray-100: #f5f5f5;
-  --color-gray-200: #e5e5e5;
-  --color-gray-500: #737373;
-  --color-gray-800: #262626;
-  --color-gray-900: #171717;
+  --color-gray-0: #fafaf8;
+  --color-gray-50: #f5f5f3;
+  --color-gray-100: #eeeeec;
+  --color-gray-200: #e2e2e0;
+  --color-gray-300: #c7c7c4;
+  --color-gray-400: #a6a6a3;
+  --color-gray-500: #868683;
+  --color-gray-600: #696967;
+  --color-gray-700: #444443;
+  --color-gray-800: #141414;
 
-  --color-blue-100: #dbeafe;
-  --color-blue-600: #2563eb;
-  --color-blue-700: #1d4ed8;
+  --color-blue-10: #f8fcff;
+  --color-blue-50: #e6f4ff;
+  --color-blue-100: #bfe2ff;
+  --color-blue-200: #8fcdff;
+  --color-blue-300: #5fb8ff;
+  --color-blue-400: #30a3ff;
+  --color-blue-500: #008eff;
+  --color-blue-600: #0070d6;
+  --color-blue-700: #00509e;
+  --color-blue-800: #003b75;
+  --color-blue-900: #141414;
 
-  --color-red-100: #fee2e2;
-  --color-red-600: #dc2626;
+  --color-pink-10: #fff9fe;
+  --color-pink-50: #ffeffc;
+  --color-pink-100: #ffd1f7;
+  --color-pink-200: #ffb5f2;
+  --color-pink-300: #ff9aed;
+  --color-pink-400: #ff7fe8;
+  --color-pink-500: #ff64e3;
+  --color-pink-600: #f03fd0;
+  --color-pink-700: #de35bf;
+  --color-pink-800: #9c1485;
+  --color-pink-900: #750f64;
+
+  --color-green-10: #f6fefa;
+  --color-green-50: #e6fbee;
+  --color-green-100: #bff4d2;
+  --color-green-200: #8cebb1;
+  --color-green-300: #59e28f;
+  --color-green-400: #2cda70;
+  --color-green-500: #00d352;
+  --color-green-600: #07994a;
+  --color-green-700: #0a5e42;
+  --color-green-800: #084833;
+  --color-green-900: #063325;
 
   /* 모서리 */
   --radius-control: 0.5rem;
@@ -69,6 +102,6 @@
   }
 
   body {
-    @apply typo-body bg-white text-gray-900 antialiased;
+    @apply typo-body bg-gray-0 text-gray-800 antialiased;
   }
 }
