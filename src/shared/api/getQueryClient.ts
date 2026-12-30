@@ -1,14 +1,15 @@
 import { QueryClient } from "@tanstack/react-query";
-import { isHTTPError } from "ky";
+import { isHTTPError, isNetworkError, isTimeoutError } from "ky";
 
 const MAX_RETRY_COUNT = 1;
 
 let browserQueryClient: QueryClient | undefined;
 
 const shouldRetry = (failureCount: number, error: Error) => {
-  if (isHTTPError(error) && error.response.status < 500) return false;
+  if (failureCount >= MAX_RETRY_COUNT) return false;
+  if (isHTTPError(error)) return error.response.status >= 500;
 
-  return failureCount < MAX_RETRY_COUNT;
+  return isNetworkError(error) || isTimeoutError(error);
 };
 
 const createQueryClient = () =>
