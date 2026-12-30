@@ -2,8 +2,8 @@
 
 /*
  * 디자인 토큰
- * 색상은 피그마 팔레트와 같은 이름과 값을 사용한다.
- * 타이포그래피, 모서리, 그림자는 아직 임시 값이다.
+ * 색상, 타이포그래피, 모서리는 피그마와 같은 이름과 값을 사용한다.
+ * 그림자는 피그마에 정의되지 않아 임시 값이다.
  */
 @theme {
   /* 글꼴 */
@@ -62,9 +62,11 @@
   --color-green-800: #084833;
   --color-green-900: #063325;
 
-  /* 모서리 */
-  --radius-control: 0.5rem;
-  --radius-card: 0.75rem;
+  /* 모서리: rounded-full은 Tailwind 기본 클래스를 사용한다. */
+  --radius-*: initial;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
 
   /* 그림자: 그림자 색상 클래스(shadow-blue-600)와 구분되도록 elevation을 붙인다. */
   --shadow-elevation-1: 0 1px 3px rgb(0 0 0 / 0.1);
@@ -72,28 +74,88 @@
 }
 
 /* 타이포그래피: 글자색 클래스(text-gray-800)와 구분되도록 typo를 붙인다. */
-@utility typo-title {
-  font-size: 1.5rem;
+@utility typo-display {
+  font-size: 2.5rem;
   font-weight: 700;
-  line-height: 1.4;
+  line-height: 3.25rem;
 }
 
-@utility typo-heading {
-  font-size: 1.25rem;
+@utility typo-display-2 {
+  font-size: 2.5rem;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 3.25rem;
+}
+
+@utility typo-title-1 {
+  font-size: 1.875rem;
+  font-weight: 600;
+  line-height: 2.5rem;
+}
+
+@utility typo-title-2 {
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.875rem;
+}
+
+@utility typo-title-3 {
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.625rem;
 }
 
 @utility typo-body {
   font-size: 1rem;
   font-weight: 400;
-  line-height: 1.6;
+  line-height: 1.625rem;
+}
+
+@utility typo-body-strong {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.625rem;
+}
+
+@utility typo-body-2 {
+  font-size: 1.125rem;
+  font-weight: 400;
+  line-height: 1.625rem;
+}
+
+@utility typo-input-text {
+  font-size: 1.375rem;
+  font-weight: 500;
+  line-height: 1.875rem;
+}
+
+@utility typo-label {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.375rem;
 }
 
 @utility typo-caption {
   font-size: 0.875rem;
   font-weight: 400;
-  line-height: 1.5;
+  line-height: 1.25rem;
+}
+
+@utility typo-caption-medium {
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+
+@utility typo-micro {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1rem;
+}
+
+@utility typo-table-number {
+  font-size: 0.6875rem;
+  font-weight: 400;
+  line-height: 1.625rem;
 }
 
 @layer base {
