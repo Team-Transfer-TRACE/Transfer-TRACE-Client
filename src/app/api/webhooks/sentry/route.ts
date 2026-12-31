@@ -1,19 +1,42 @@
 import { after } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-const MAX_BODY_BYTES = 256 * 1024;
-const PROJECT = "transfer-trace-web";
+import {
+  getAlertDetails,
+  getDiscordEmbed,
+  type SentryError,
+} from "@/app/api/webhooks/sentry/alertDetails";
 
-type IssueWebhook = {
+const MAX_BODY_BYTES = 256 * 1024;
+const sourceFiles = new Set(process.env.TRACE_SENTRY_SOURCE_FILES?.split("\n"));
+
+interface AlertEvent extends SentryError {
+  project?: number | string;
+  issue_id?: string;
+  type?: string;
+  environment?: string;
+  tags?: [string, string][];
+}
+
+interface AlertWebhook {
   action?: string;
-  data?: {
-    issue?: {
-      id?: string;
-      project?: { slug?: string };
-      issueCategory?: string;
-      metadata?: { type?: string };
-    };
-  };
+  data?: { event?: AlertEvent };
+}
+
+// 운영 서버가 두 환경의 웹훅을 받으므로 오류 발생 환경은 이벤트에서 읽는다.
+const getAlertEnvironment = ({ environment, tags = [] }: AlertEvent) => {
+  if (!Array.isArray(tags)) return null;
+
+  for (const tag of tags) {
+    if (!Array.isArray(tag) || tag[0] !== "environment") continue;
+    if (typeof tag[1] !== "string") return null;
+    if (environment !== undefined && environment !== tag[1]) return null;
+    environment = tag[1];
+  }
+
+  return environment === "preview" || environment === "production"
+    ? environment
+    : null;
 };
 
 // Content-Length가 없는 요청도 서명 검증 전에 크기를 제한한다.
@@ -36,7 +59,10 @@ async function readBody(request: Request) {
   }
 }
 
-async function notifyDiscord(webhook: string, id: string, label: string) {
+async function notifyDiscord(
+  webhook: string,
+  embed: ReturnType<typeof getDiscordEmbed>,
+) {
   try {
     const url = new URL(webhook);
     url.searchParams.set("wait", "true");
@@ -47,14 +73,7 @@ async function notifyDiscord(webhook: string, id: string, label: string) {
       signal: AbortSignal.timeout(5000),
       body: JSON.stringify({
         allowed_mentions: { parse: [] },
-        embeds: [
-          {
-            color: 0xed4245,
-            title: `편입 TRACE · ${label} 발생`,
-            description: `Sentry 이슈 #${id} · 제목을 눌러 자세히 보기`,
-            url: `https://transfer-trace-client.sentry.io/issues/${id}/`,
-          },
-        ],
+        embeds: [embed],
       }),
     });
 
@@ -68,7 +87,12 @@ async function notifyDiscord(webhook: string, id: string, label: string) {
 export async function POST(request: Request) {
   const secret = process.env.SENTRY_WEBHOOK_SECRET;
   const webhook = process.env.DISCORD_WEBHOOK_URL;
-  if (!secret || !webhook) return new Response(null, { status: 503 });
+  // Alert Action은 프로젝트 slug 대신 DSN 끝에 있는 숫자 ID를 보낸다.
+  const projectId =
+    process.env.NEXT_PUBLIC_SENTRY_DSN?.trim().match(/\/(\d+)\/?$/)?.[1];
+  if (!secret || !webhook || !projectId) {
+    return new Response(null, { status: 503 });
+  }
 
   const signature = request.headers.get("sentry-hook-signature");
   if (!signature || !/^[a-f0-9]{64}$/i.test(signature)) {
@@ -84,39 +108,39 @@ export async function POST(request: Request) {
     return new Response(null, { status: 401 });
   }
 
-  if (request.headers.get("sentry-hook-resource") !== "issue") {
+  if (request.headers.get("sentry-hook-resource") !== "event_alert") {
     return new Response(null, { status: 204 });
   }
 
-  let event: IssueWebhook;
+  let payload: AlertWebhook;
   try {
-    event = JSON.parse(body.toString("utf8"));
+    payload = JSON.parse(body.toString("utf8"));
   } catch {
     return new Response(null, { status: 400 });
   }
 
-  const issue = event?.data?.issue;
+  const event = payload?.data?.event;
   if (
-    event?.action !== "created" ||
-    issue?.project?.slug !== PROJECT ||
-    issue.issueCategory !== "error"
+    payload?.action !== "triggered" ||
+    event?.type !== "error" ||
+    (typeof event.project !== "number" && typeof event.project !== "string") ||
+    String(event.project) !== projectId
   ) {
     return new Response(null, { status: 204 });
   }
 
-  const id = issue.id;
+  const environment = getAlertEnvironment(event);
+  if (!environment) return new Response(null, { status: 204 });
+
+  const id = event.issue_id;
   if (typeof id !== "string" || !/^\d{1,24}$/.test(id)) {
     return new Response(null, { status: 400 });
   }
 
-  // 오류 원문에는 개인정보가 포함될 수 있어 오류 유형과 이슈 링크만 전달한다.
-  const type = issue.metadata?.type;
-  const label =
-    typeof type === "string" && /^[A-Za-z][\w.]{0,60}Error$/.test(type)
-      ? type
-      : "새 오류";
+  const details = getAlertDetails(event, sourceFiles);
+  const embed = getDiscordEmbed(details, environment, id);
 
   // Sentry에 1초 내로 응답할 수 있도록 Discord 전송은 응답 이후에 처리한다.
-  after(() => notifyDiscord(webhook, id, label));
+  after(() => notifyDiscord(webhook, embed));
   return new Response(null, { status: 202 });
 }
