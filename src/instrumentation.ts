@@ -1,8 +1,10 @@
 import * as Sentry from "@sentry/nextjs";
 
-export async function register() {
-  if (process.env.NEXT_RUNTIME === "nodejs") {
-    await import("../sentry.server.config");
+import { sentryOptions } from "@/shared/config/sentry";
+
+export function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs" && sentryOptions.dsn) {
+    Sentry.init(sentryOptions);
   }
 }
 
