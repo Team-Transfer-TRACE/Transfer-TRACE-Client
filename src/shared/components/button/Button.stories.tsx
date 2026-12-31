@@ -4,6 +4,9 @@ import { Button } from "@/shared/components/button/Button";
 
 const meta = {
   component: Button,
+  parameters: {
+    layout: "centered",
+  },
   args: {
     children: "문제 풀기",
   },

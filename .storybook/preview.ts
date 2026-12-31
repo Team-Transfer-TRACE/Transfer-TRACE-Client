@@ -5,7 +5,6 @@ import "@/app/globals.css";
 
 const preview: Preview = {
   parameters: {
-    layout: "centered",
     nextjs: { appDirectory: true },
   },
 };
