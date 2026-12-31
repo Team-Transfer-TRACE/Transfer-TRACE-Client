@@ -1,0 +1,45 @@
+name: Discord PR 알림
+
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - ready_for_review
+      - review_requested
+      - review_request_removed
+      - edited
+      - synchronize
+      - closed
+
+permissions: {}
+
+# 같은 PR의 이벤트를 하나씩 처리해 스레드가 중복 생성되지 않게 한다.
+# 기본값(single)은 대기 중인 실행을 취소하므로, 알림이 빠지지 않도록 모두 대기시킨다.
+concurrency:
+  group: discord-pr-bot-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  notify:
+    name: 디스코드 알림
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write # 메시지·스레드 id를 저장하는 댓글 작성
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: PR 이벤트 전송
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_CHANNEL_ID: ${{ secrets.DISCORD_PR_CHANNEL_ID }}
+          DISCORD_USER_MAP: ${{ secrets.DISCORD_USER_MAP }}
+        run: bash .github/scripts/discord-pr-bot.sh
