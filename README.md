@@ -19,6 +19,12 @@ pnpm dev
 
 브라우저에서 `http://localhost:3000`을 열면 됩니다.
 
+공통 컴포넌트는 Storybook에서 확인합니다. 작성 방법은 [`docs/storybook.md`](docs/storybook.md)에 있습니다.
+
+```bash
+pnpm storybook
+```
+
 ## 폴더 구조
 
 ```text
