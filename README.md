@@ -4,6 +4,14 @@
 
 ## 로컬 실행
 
+처음 세팅할 때만 환경변수 파일을 만듭니다. 이미 `.env.local`이 있다면 복사하지 말고, `.env.example`에서 빠진 값만 추가해 주세요.
+
+```bash
+cp .env.example .env.local
+```
+
+그다음 아래 명령어를 실행합니다.
+
 ```bash
 pnpm install
 pnpm dev
