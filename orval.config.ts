@@ -7,6 +7,7 @@ export default defineConfig({
     },
     output: {
       clean: true, // 기존에 생성된 파일을 지우고 새로 생성할지 여부
+      formatter: "prettier", // prettier를 사용하여 생성된 파일을 포맷팅할지 여부
       schemas: "./src/shared/api/generated/sample", // 스키마가 생성될 경로
     },
   },

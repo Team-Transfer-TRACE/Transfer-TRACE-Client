@@ -11,7 +11,7 @@
     "format": "prettier . --write",
     "format:check": "prettier . --check",
     "typecheck": "next typegen && tsc --noEmit",
-    "api:generate": "orval --config ./orval.config.ts && prettier --write src/shared/api/generated/sample"
+    "api:generate": "orval --config ./orval.config.ts"
   },
   "dependencies": {
     "next": "16.5.3",
