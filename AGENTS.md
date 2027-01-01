@@ -46,6 +46,7 @@ src/
 ```
 
 - 한 기능에서만 쓰는 코드는 `features/기능이름`에 두고, 여러 기능에서 쓰게 되면 `shared`로 옮깁니다.
+- 공통 컴포넌트는 `shared/components/button/`처럼 폴더를 만들고 스토리 파일과 함께 둡니다. 자세한 방법은 [`docs/storybook.md`](docs/storybook.md)를 봅니다.
 - `src` 안의 파일은 `@/`로 불러옵니다. (예: `@/shared/utils/formatDate`)
 
 ## 코드 컨벤션

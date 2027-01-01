@@ -29,5 +29,11 @@ export default defineConfig([
       "react/self-closing-comp": ["error", { component: true, html: true }],
     },
   },
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
+  globalIgnores([
+    ".next/**",
+    "out/**",
+    "build/**",
+    "storybook-static/**",
+    "next-env.d.ts",
+  ]),
 ]);
