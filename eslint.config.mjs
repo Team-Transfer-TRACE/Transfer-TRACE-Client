@@ -41,5 +41,11 @@ export default defineConfig([
       "better-tailwindcss/no-unknown-classes": "error",
     },
   },
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
+  globalIgnores([
+    ".next/**",
+    "out/**",
+    "build/**",
+    "storybook-static/**",
+    "next-env.d.ts",
+  ]),
 ]);
