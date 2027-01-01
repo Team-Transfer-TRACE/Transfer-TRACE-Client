@@ -1,7 +1,7 @@
+import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
@@ -13,4 +13,10 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withSentryConfig(nextConfig, {
+  org: "transfer-trace-client",
+  project: "transfer-trace-web",
+  silent: !process.env.CI,
+  widenClientFileUpload: true,
+  bundleSizeOptimizations: { excludeDebugStatements: true },
+});
