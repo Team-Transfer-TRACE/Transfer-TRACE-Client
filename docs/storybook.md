@@ -69,3 +69,4 @@ export const Disabled: Story = {
 
 - CI의 `웹 검증`에서 `pnpm build-storybook`으로 Storybook이 정상적으로 빌드되는지 확인합니다.
 - 바뀐 화면은 Chromatic에서 확인합니다.
+- 올라간 Storybook은 링크가 있으면 누구나 볼 수 있으니 공개하면 안 되는 내용은 스토리에 넣지 않습니다.
