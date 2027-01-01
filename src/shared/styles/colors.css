@@ -1,0 +1,165 @@
+@theme {
+  /* 색상: Tailwind 기본 팔레트를 비우고 피그마 팔레트만 사용한다. */
+  --color-*: initial;
+  --color-white: #ffffff;
+
+  --color-gray-0: #f8f9fa;
+  --color-gray-50: #f2f4f5;
+  --color-gray-100: #ebedef;
+  --color-gray-200: #dfe2e6;
+  --color-gray-300: #c3c7cc;
+  --color-gray-400: #a1a7ac;
+  --color-gray-500: #81878c;
+  --color-gray-600: #646a6f;
+  --color-gray-700: #404549;
+  --color-gray-800: #141414;
+
+  --color-blue-10: #f8fcff;
+  --color-blue-50: #e6f4ff;
+  --color-blue-100: #bfe2ff;
+  --color-blue-200: #8fcdff;
+  --color-blue-300: #5fb8ff;
+  --color-blue-400: #30a3ff;
+  --color-blue-500: #008eff;
+  --color-blue-600: #0070d6;
+  --color-blue-700: #00509e;
+  --color-blue-800: #003b75;
+  --color-blue-900: #00284f;
+
+  --color-green-10: #f4fdf5;
+  --color-green-50: #e6fae8;
+  --color-green-100: #cff6d2;
+  --color-green-200: #abeeb2;
+  --color-green-300: #7ee68e;
+  --color-green-400: #54dd71;
+  --color-green-500: #00d352;
+  --color-green-600: #02b154;
+  --color-green-700: #008d4c;
+  --color-green-800: #006b3e;
+  --color-green-900: #004f30;
+
+  --color-pink-10: #fff8fd;
+  --color-pink-50: #ffebf9;
+  --color-pink-100: #ffd9f5;
+  --color-pink-200: #ffc1f0;
+  --color-pink-300: #ffa7eb;
+  --color-pink-400: #ff8ae7;
+  --color-pink-500: #ff64e3;
+  --color-pink-600: #da4ec1;
+  --color-pink-700: #af3b9b;
+  --color-pink-800: #862a76;
+  --color-pink-900: #611d56;
+
+  --color-red-50: #ffecec;
+  --color-red-100: #ffd0d2;
+  --color-red-200: #f8a5a9;
+  --color-red-300: #f17e84;
+  --color-red-400: #eb575f;
+  --color-red-500: #e5303a;
+  --color-red-600: #cc222d;
+  --color-red-700: #b01822;
+  --color-red-800: #84121a;
+  --color-red-900: #580c11;
+
+  /*
+   * 색상 토큰: 쓰임에 따라 이름 붙인 색상으로, 화면을 만들 때 팔레트보다 먼저 사용한다.
+   */
+
+  /* 배경 */
+  --color-bg-page: var(--color-gray-0);
+  --color-bg-card: var(--color-white);
+  --color-bg-subtle: var(--color-gray-50);
+  --color-bg-muted: var(--color-gray-100);
+  --color-bg-hover: var(--color-gray-200);
+  --color-bg-inverse: var(--color-gray-800);
+
+  /* 글자 */
+  --color-text-primary: var(--color-gray-800);
+  --color-text-secondary: var(--color-gray-600);
+  --color-text-tertiary: var(--color-gray-500);
+  --color-text-inverse: var(--color-gray-0);
+
+  /* 선 */
+  --color-border-subtle: var(--color-gray-100);
+  --color-border-default: var(--color-gray-200);
+  --color-border-strong: var(--color-gray-300);
+  --color-border-selected: var(--color-green-500);
+  --color-border-focus: var(--color-blue-500);
+  --color-border-error: var(--color-red-500);
+
+  /* 아이콘 */
+  --color-icon-default: var(--color-gray-800);
+  --color-icon-muted: var(--color-gray-500);
+
+  /* 강조 */
+  --color-action-primary: var(--color-green-500);
+
+  /* 선택 */
+  --color-selected-bg: var(--color-green-50);
+  --color-selected-border: var(--color-green-500);
+  --color-selected-text: var(--color-green-800);
+
+  /* 응답 */
+  --color-answering-bg: var(--color-blue-50);
+  --color-answering-border: var(--color-blue-500);
+  --color-answering-text: var(--color-blue-500);
+
+  /* 채점 */
+  --color-status-correct: var(--color-green-500);
+  --color-status-correct-bg: var(--color-green-50);
+  --color-status-correct-text: var(--color-green-800);
+  --color-status-wrong: var(--color-pink-500);
+  --color-status-wrong-bg: var(--color-pink-50);
+  --color-status-wrong-text: var(--color-pink-700);
+  --color-status-skipped: var(--color-gray-300);
+  --color-status-skipped-bg: var(--color-gray-100);
+  --color-status-skipped-text: var(--color-gray-600);
+  --color-status-error-text: var(--color-red-700);
+
+  /* 진행 */
+  --color-progress-track: var(--color-gray-100);
+  --color-progress-fill: var(--color-green-500);
+
+  /* 팝업 뒤 배경 */
+  --color-overlay-dim: rgb(20 20 20 / 0.5);
+
+  /* 초록 버튼 */
+  --color-button-green-bg: var(--color-green-500);
+  --color-button-green-bg-hover: var(--color-green-400);
+  --color-button-green-bg-pressed: var(--color-green-700);
+  --color-button-green-text: var(--color-gray-0);
+
+  /* 검정 버튼 */
+  --color-button-black-bg: var(--color-gray-800);
+  --color-button-black-bg-hover: var(--color-gray-700);
+  --color-button-black-bg-pressed: var(--color-gray-600);
+  --color-button-black-text: var(--color-gray-0);
+
+  /* 회색 버튼 */
+  --color-button-grey-bg: var(--color-gray-100);
+  --color-button-grey-bg-hover: var(--color-gray-200);
+  --color-button-grey-bg-pressed: var(--color-gray-300);
+  --color-button-grey-text: var(--color-gray-600);
+
+  /* 흰색 버튼 */
+  --color-button-white-bg: var(--color-white);
+  --color-button-white-bg-hover: var(--color-gray-100);
+  --color-button-white-bg-pressed: var(--color-gray-200);
+  --color-button-white-border: var(--color-gray-400);
+  --color-button-white-border-hover: var(--color-gray-300);
+  --color-button-white-border-pressed: var(--color-gray-300);
+  --color-button-white-text: var(--color-gray-800);
+
+  /* 외곽선 버튼 */
+  --color-button-outline-bg: var(--color-white);
+  --color-button-outline-bg-hover: var(--color-green-50);
+  --color-button-outline-bg-pressed: var(--color-green-200);
+  --color-button-outline-border: var(--color-green-500);
+  --color-button-outline-border-pressed: var(--color-green-700);
+  --color-button-outline-text: var(--color-green-500);
+  --color-button-outline-text-pressed: var(--color-green-700);
+
+  /* 비활성 버튼 */
+  --color-button-disabled-bg: var(--color-gray-100);
+  --color-button-disabled-text: var(--color-gray-500);
+}

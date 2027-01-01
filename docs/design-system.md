@@ -1,7 +1,15 @@
 # 디자인 시스템 기반
 
-Tailwind CSS v4를 사용하며, 디자인 토큰은 [`src/app/globals.css`](../src/app/globals.css)에서 관리합니다.
+Tailwind CSS v4를 사용하며, 디자인 토큰은 [`src/shared/styles`](../src/shared/styles)에서 종류별로 관리합니다.
 v4에서는 `tailwind.config` 파일을 따로 두지 않습니다.
+
+| 파일             | 내용                         |
+| ---------------- | ---------------------------- |
+| `colors.css`     | 색상 팔레트, 색상 토큰       |
+| `typography.css` | 글꼴, 타이포그래피(`typo-*`) |
+| `tokens.css`     | 모서리, 그림자               |
+
+[`src/app/globals.css`](../src/app/globals.css)는 위 파일을 불러오고 전역 스타일만 관리합니다.
 
 > 피그마 [파운데이션](https://www.figma.com/design/fzyDrOjdnFC4kGUb6HXIDq/?node-id=1297-2505)의 이름과 값을 그대로 사용합니다.
 
@@ -16,7 +24,7 @@ v4에서는 `tailwind.config` 파일을 따로 두지 않습니다.
 | 그림자       | `shadow-elevation-이름` | `shadow-elevation-card`             |
 
 - `typo-*`에는 글자 크기, 굵기, 줄 간격이 함께 들어 있습니다.
-- Tailwind 기본 색상, 글자 크기, 모서리, 그림자는 비워 두었습니다. `text-sm`, `shadow-md`처럼 `globals.css`에 없는 값은 적용되지 않습니다.
+- Tailwind 기본 색상, 글자 크기, 모서리, 그림자는 비워 두었습니다. `text-sm`, `shadow-md`처럼 토큰에 없는 값은 적용되지 않습니다.
 
 ### 색상
 
@@ -121,5 +129,8 @@ import { cn } from "@/shared/utils/cn";
 
 ## 토큰 추가하기
 
-색상, 모서리, 그림자는 `globals.css`의 `@theme`에, 타이포그래피는 `@utility typo-이름`으로 추가합니다.
+- 색상: `colors.css`의 `@theme`
+- 모서리, 그림자: `tokens.css`의 `@theme`
+- 타이포그래피: `typography.css`의 `@utility typo-이름`
+
 위 형식을 지키면 `cn.ts`는 수정하지 않아도 됩니다.
