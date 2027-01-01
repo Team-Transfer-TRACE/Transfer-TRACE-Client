@@ -14,6 +14,7 @@
     "api:generate": "orval --config ./orval.config.ts"
   },
   "dependencies": {
+    "@sentry/nextjs": "^11.29.0",
     "@tanstack/react-query": "^5.109.0",
     "@tanstack/react-query-devtools": "^5.109.0",
     "clsx": "^2.1.1",
