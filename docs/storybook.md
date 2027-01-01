@@ -62,3 +62,10 @@ export const Disabled: Story = {
 | `Tokens`     | 색상, 글자 크기  | `Tokens/Colors`     |
 | `Icons`      | 아이콘           | `Icons/Icon`        |
 | `Guides`     | 사용 방법과 규칙 | `Guides/Button`     |
+
+## PR에서 확인
+
+푸시하면 [Chromatic](https://www.chromatic.com)에 Storybook이 자동으로 올라갑니다. 브랜치를 내려받지 않아도 PR 댓글의 링크로 볼 수 있습니다.
+
+- CI의 `웹 검증`에서 `pnpm build-storybook`으로 Storybook이 정상적으로 빌드되는지 확인합니다.
+- 바뀐 화면은 Chromatic에서 확인합니다.
