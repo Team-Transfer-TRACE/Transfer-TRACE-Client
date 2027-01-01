@@ -2,11 +2,13 @@ import type { ComponentProps } from "react";
 
 import { cn } from "@/shared/utils/cn";
 
+type ButtonVariant = "primary" | "secondary";
+
 interface ButtonProps extends ComponentProps<"button"> {
-  variant?: "primary" | "secondary";
+  variant?: ButtonVariant;
 }
 
-const VARIANT_STYLES = {
+const VARIANT_STYLES: Record<ButtonVariant, string> = {
   primary: "border-transparent bg-blue-600 text-white",
   secondary: "border-gray-200 bg-white text-gray-800",
 };

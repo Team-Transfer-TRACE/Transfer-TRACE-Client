@@ -1,0 +1,40 @@
+openapi: 3.0.3
+info:
+  title: WEB Sample API
+  version: 0.1.0
+  description: Orval 타입 생성 검증용 예시 명세입니다.
+paths:
+  /answers:
+    post:
+      operationId: submitAnswers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitAnswersRequest"
+      responses:
+        "200":
+          description: 답안 제출 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitAnswersResponse"
+components:
+  schemas:
+    SubmitAnswersRequest:
+      type: object
+      required: [examId, answers]
+      properties:
+        examId:
+          type: string
+        answers:
+          type: array
+          items:
+            type: integer
+    SubmitAnswersResponse:
+      type: object
+      required: [score]
+      properties:
+        score:
+          type: integer

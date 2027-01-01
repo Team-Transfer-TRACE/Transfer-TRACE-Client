@@ -14,7 +14,7 @@ fi
 DISCORD_API="https://discord.com/api/v10"
 REPO="$GITHUB_REPOSITORY"
 REPO_NAME="${REPO#*/}"
-AUTO_REVIEWER_COUNT=2 # auto-assign.yml의 REVIEWER_COUNT와 같게 유지한다.
+AUTO_REVIEWER_COUNT=3 # auto-assign.yml의 REVIEWER_COUNT와 같게 유지한다.
 WAIT_SECONDS="${WAIT_SECONDS:-5}"
 [ -n "${DISCORD_USER_MAP:-}" ] || DISCORD_USER_MAP='{}'
 

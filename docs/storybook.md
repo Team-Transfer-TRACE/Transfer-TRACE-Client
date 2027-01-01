@@ -27,15 +27,18 @@ src/shared/components/
 ## 스토리 작성
 
 컴포넌트의 상태마다 스토리를 하나씩 만듭니다. `args`에는 컴포넌트에 넘길 props를 적습니다.
+`onClick` 같은 이벤트에 `fn()`을 넘기면 클릭했을 때 Actions 탭에 기록됩니다.
 
 ```tsx
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { fn } from "storybook/test";
 
 import { Button } from "@/shared/components/button/Button";
 
 const meta = {
+  title: "Components/Button",
   component: Button,
-  args: { children: "문제 풀기" },
+  args: { children: "문제 풀기", disabled: false, onClick: fn() },
 } satisfies Meta<typeof Button>;
 
 export default meta;
@@ -48,3 +51,14 @@ export const Disabled: Story = {
   args: { disabled: true },
 };
 ```
+
+## 스토리 분류
+
+`title`은 `분류/이름`으로 적습니다. 폴더 구조와 관계없이 Storybook 왼쪽 메뉴에서 분류별로 묶여 보입니다.
+
+| 분류         | 내용             | 예시                |
+| ------------ | ---------------- | ------------------- |
+| `Components` | 공통 컴포넌트    | `Components/Button` |
+| `Tokens`     | 색상, 글자 크기  | `Tokens/Colors`     |
+| `Icons`      | 아이콘           | `Icons/Icon`        |
+| `Guides`     | 사용 방법과 규칙 | `Guides/Button`     |
