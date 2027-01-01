@@ -37,6 +37,7 @@
     "eslint-plugin-perfectionist": "^5.14.0",
     "orval": "^8.57.0",
     "prettier": "3.10.3",
+    "prettier-plugin-tailwindcss": "0.8.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^5"
   },
