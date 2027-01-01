@@ -128,13 +128,14 @@ pnpm install
 pnpm dev
 ```
 
-PR을 올리기 전에 린트, 포맷, 타입, 빌드를 확인합니다.
+PR을 올리기 전에 린트, 포맷, 타입, 빌드를 확인합니다. 공통 컴포넌트나 스토리를 바꿨다면 Storybook 빌드도 확인합니다.
 
 ```bash
 pnpm lint
 pnpm format:check
 pnpm typecheck
 pnpm build
+pnpm build-storybook
 ```
 
 `package.json`에 없는 명령은 건너뛰고, 실행하지 못한 검사는 PR에 적습니다.
