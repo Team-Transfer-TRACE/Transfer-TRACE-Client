@@ -56,10 +56,19 @@ STATE=$(event '.pull_request.state')
 # ---------- helpers ----------
 
 # Discord REST 호출: discord METHOD PATH [JSON]
+# 카드를 한꺼번에 고치면 호출 제한에 걸리므로, 응답의 retry_after(초)만큼 기다렸다가 최대 5번 시도한다.
 discord() {
+  local resp wait attempt
   local args=(-sS --max-time 20 -X "$1" "$DISCORD_API$2" -H "Authorization: Bot $DISCORD_BOT_TOKEN")
   [ $# -ge 3 ] && args+=(-H "Content-Type: application/json" --data "$3")
-  curl "${args[@]}"
+  for attempt in {1..5}; do
+    resp=$(curl "${args[@]}")
+    wait=$(jq -r 'if type == "object" then .retry_after // empty else empty end' <<< "$resp")
+    if [ -z "$wait" ] || [ "$attempt" -eq 5 ]; then break; fi
+    # 같이 막힌 다른 실행과 겹치지 않게 1~3초를 더 기다린다.
+    sleep "$(jq -n --argjson w "$wait" --argjson r "$((RANDOM % 3 + 1))" '[$w, 30] | min + $r')"
+  done
+  printf '%s\n' "$resp"
 }
 
 # github 로그인 → Discord 멘션(매핑 없으면 @로그인, 핑 안 감)

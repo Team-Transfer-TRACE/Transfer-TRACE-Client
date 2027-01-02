@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 5
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 2 # Discord는 오래된 메시지를 한꺼번에 수정하는 것을 제한한다.
       matrix:
         pr: ${{ fromJSON(needs.list.outputs.prs) }}
     # discord-pr-bot.yml과 같은 그룹을 써서, 같은 PR의 카드를 동시에 고치지 않게 한다.
