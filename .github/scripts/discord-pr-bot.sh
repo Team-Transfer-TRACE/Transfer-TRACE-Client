@@ -166,6 +166,15 @@ summary_text() {
   echo "$text"
 }
 
+# Vercel 봇의 PR 댓글에 있는 미리보기 주소. 브랜치마다 고정이라 푸시해도 바뀌지 않는다.
+# 아직 댓글이 없으면 비워 두고, CI 완료 같은 다음 이벤트에서 채운다.
+preview_text() {
+  local url
+  url=$(jq -r 'select(.login == "vercel[bot]") | .body' <<< "$COMMENTS_JSON" \
+    | grep -oE '\[Preview\]\(https://[a-z0-9.-]+\.vercel\.app' | sed -n '1s/^\[Preview\](//p' || true)
+  [ -z "$url" ] || printf '\n**Preview**: [🔗 미리보기 열기](<%s>)' "$url"
+}
+
 build_message() {
   local status="$1" text
   text=$(cat <<EOF
@@ -179,7 +188,7 @@ $(issue_text)
 $(summary_text)
 
 **Author**: $(mention "$AUTHOR")
-**Branch**: \`$HEAD_REF\` → \`$BASE_REF\`
+**Branch**: \`$HEAD_REF\` → \`$BASE_REF\`$(preview_text)
 **Reviewer**: $(reviewer_text)
 **Label**: $(label_text)
 EOF
@@ -283,8 +292,8 @@ REVIEWS_JSON=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/reviews" | jq -cs
 # ---------- 저장된 Discord 메타데이터 조회 ----------
 
 # 조회 실패를 "저장된 정보 없음"으로 오해하면 카드가 중복되므로, 조회와 파싱을 분리해 조회 실패 시 종료한다.
-BOT_COMMENTS=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
-  --jq '.[] | select(.user.login == "github-actions[bot]") | .body')
+COMMENTS_JSON=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" --jq '.[] | {login: .user.login, body}')
+BOT_COMMENTS=$(jq -r 'select(.login == "github-actions[bot]") | .body' <<< "$COMMENTS_JSON")
 META=$(sed -nE 's/.*<!-- discord-pr-bot: (\{[^}]*\}) -->.*/\1/p' <<< "$BOT_COMMENTS" | tail -n 1)
 
 # 닫힌 PR의 본문을 수정해도 상태 표시가 사라지지 않도록, 이벤트가 아닌 PR 상태로 판단한다.
