@@ -1,0 +1,12 @@
+@theme {
+  /* 모서리: rounded-full은 Tailwind 기본 클래스를 사용한다. */
+  --radius-*: initial;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+
+  /* 그림자: 그림자 색상 클래스(shadow-blue-600)와 구분되도록 elevation을 붙인다. */
+  --shadow-*: initial;
+  --shadow-elevation-card: 0 0 5.3px #1111140a;
+  --shadow-elevation-floating: 0 4px 18px -5px #14141412;
+}

@@ -42,7 +42,7 @@ src/
 ├── features/  # 기능별 코드 (예: features/login)
 └── shared/    # 여러 기능에서 함께 쓰는 코드
     ├── api/  assets/  components/  constants/
-    └── hooks/  types/  utils/
+    └── hooks/  styles/  types/  utils/
 ```
 
 - 한 기능에서만 쓰는 코드는 `features/기능이름`에 두고, 여러 기능에서 쓰게 되면 `shared`로 옮깁니다.
@@ -86,7 +86,7 @@ export function WishCard({ title, onSelect }: WishCardProps) {
 ### 스타일
 
 - 라이트 모드만 지원합니다. `dark:`는 사용하지 않습니다.
-- 색상과 글자 크기는 임의 값 대신 디자인 토큰을 사용합니다. 토큰은 `src/app/globals.css`에서 관리합니다.
+- 색상과 글자 크기는 임의 값 대신 디자인 토큰을 사용합니다. 토큰은 `src/shared/styles`에서 관리합니다.
 
 ### 데이터와 에러
 
