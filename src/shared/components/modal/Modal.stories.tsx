@@ -21,6 +21,10 @@ function ModalExample({
 }: Omit<ModalExampleProps, "children">) {
   const [isOpen, setIsOpen] = useState(initialIsOpen);
 
+  const handleOpen = () => {
+    setIsOpen(true);
+  };
+
   const handleClose = () => {
     setIsOpen(false);
     onClose?.();
@@ -28,7 +32,7 @@ function ModalExample({
 
   return (
     <>
-      <Button onClick={() => setIsOpen(true)}>팝업 열기</Button>
+      <Button onClick={handleOpen}>팝업 열기</Button>
       <Modal {...props} isOpen={isOpen} onClose={onClose && handleClose}>
         {cancelText && (
           <Button
