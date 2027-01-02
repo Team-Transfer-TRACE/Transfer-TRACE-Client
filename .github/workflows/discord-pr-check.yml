@@ -1,0 +1,89 @@
+name: Discord PR 점검
+
+on:
+  # 다른 PR이 머지되면 열린 PR에 충돌이 생겼는지 확인한다.
+  push:
+    branches: [dev]
+  # 매일 오후 12시 7분(한국 시간)에 리뷰를 기다리는 PR을 알린다.
+  # 정각에는 GitHub 예약 실행이 밀리기 쉬워 피한다.
+  schedule:
+    - cron: "7 3 * * *"
+
+permissions: {}
+
+jobs:
+  list:
+    name: 열린 PR 조회
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.prs.outputs.prs }}
+    steps:
+      - id: prs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$GITHUB_REF_NAME" --limit 100 \
+            --json number,isDraft --jq '[.[] | select(.isDraft | not) | .number]')
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+
+  conflict:
+    name: "충돌 확인 #${{ matrix.pr }}"
+    needs: list
+    if: needs.list.outputs.prs != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 2 # Discord는 오래된 메시지를 한꺼번에 수정하는 것을 제한한다.
+      matrix:
+        pr: ${{ fromJSON(needs.list.outputs.prs) }}
+    # discord-pr-bot.yml과 같은 그룹을 써서, 같은 PR의 카드를 동시에 고치지 않게 한다.
+    concurrency:
+      group: discord-pr-bot-${{ matrix.pr }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      actions: read # CI 결과 확인
+      contents: read
+      issues: read
+      pull-requests: write # 메시지·스레드 id를 저장하는 댓글 작성
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: 충돌 확인 후 알림
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_CHANNEL_ID: ${{ secrets.DISCORD_PR_CHANNEL_ID }}
+          DISCORD_USER_MAP: ${{ secrets.DISCORD_USER_MAP }}
+          UPDATED_PR_NUMBER: ${{ matrix.pr }}
+        run: bash .github/scripts/discord-pr-bot.sh
+
+  reminder:
+    name: 리뷰 대기 알림
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: 리뷰를 기다리는 PR 전송
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_CHANNEL_ID: ${{ secrets.DISCORD_PR_CHANNEL_ID }}
+          DISCORD_USER_MAP: ${{ secrets.DISCORD_USER_MAP }}
+        run: bash .github/scripts/discord-review-reminder.sh

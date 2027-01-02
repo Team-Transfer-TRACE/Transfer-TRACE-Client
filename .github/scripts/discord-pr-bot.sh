@@ -16,11 +16,29 @@ REPO="$GITHUB_REPOSITORY"
 REPO_NAME="${REPO#*/}"
 AUTO_REVIEWER_COUNT=3 # auto-assign.yml의 REVIEWER_COUNT와 같게 유지한다.
 WAIT_SECONDS="${WAIT_SECONDS:-5}"
+SUMMARY_LINES=6 # 카드의 작업 요약 최대 줄 수
+APPROVED_STATUS="🎉 승인 완료"
+READY_STATUS="🚀 머지 가능"
+CONFLICT_STATUS="⚠️ 충돌 해결 필요"
 [ -n "${DISCORD_USER_MAP:-}" ] || DISCORD_USER_MAP='{}'
 
 event() { jq -r "$1" "$GITHUB_EVENT_PATH"; }
 # 자동 지정된 리뷰어·라벨은 이벤트 JSON에 없으므로 PR의 현재 값을 조회해 읽는다.
 live() { jq -r "$1" <<< "$PR_JSON"; }
+
+# CI 완료와 dev 업데이트에는 PR 정보가 번호만 있으므로, PR을 조회해 다른 이벤트와 같은 형태로 만든다.
+# dev가 업데이트되면 discord-pr-check.yml이 열린 PR마다 UPDATED_PR_NUMBER를 넘겨 실행한다.
+if [ -n "${UPDATED_PR_NUMBER:-}" ] || [ "$(event '.workflow_run != null')" = "true" ]; then
+  PR_EVENT=$(mktemp)
+  if [ -n "${UPDATED_PR_NUMBER:-}" ]; then
+    gh api "repos/$REPO/pulls/$UPDATED_PR_NUMBER" | jq '{action: "base_updated", pull_request: .}' > "$PR_EVENT"
+  else
+    gh api "repos/$REPO/pulls/$(event '.workflow_run.pull_requests[0].number')" \
+      | jq --argjson run "$(event '.workflow_run | tojson')" \
+        '{action: "ci_completed", pull_request: ., workflow_run: $run}' > "$PR_EVENT"
+  fi
+  GITHUB_EVENT_PATH="$PR_EVENT"
+fi
 
 ACTION=$(event '.action')
 PR_NUMBER=$(event '.pull_request.number')
@@ -31,16 +49,26 @@ AUTHOR=$(event '.pull_request.user.login')
 HEAD_REF=$(event '.pull_request.head.ref')
 BASE_REF=$(event '.pull_request.base.ref')
 IS_DRAFT=$(event '.pull_request.draft')
-MERGED=$(event '.pull_request.merged')
+# 리뷰 이벤트에는 merged 필드가 없어 merged_at으로 판단한다.
+MERGED=$(event '.pull_request.merged_at != null')
 STATE=$(event '.pull_request.state')
 
 # ---------- helpers ----------
 
 # Discord REST 호출: discord METHOD PATH [JSON]
+# 카드를 한꺼번에 고치면 호출 제한에 걸리므로, 응답의 retry_after(초)만큼 기다렸다가 최대 5번 시도한다.
 discord() {
+  local resp wait attempt
   local args=(-sS --max-time 20 -X "$1" "$DISCORD_API$2" -H "Authorization: Bot $DISCORD_BOT_TOKEN")
   [ $# -ge 3 ] && args+=(-H "Content-Type: application/json" --data "$3")
-  curl "${args[@]}"
+  for attempt in {1..5}; do
+    resp=$(curl "${args[@]}")
+    wait=$(jq -r 'if type == "object" then .retry_after // empty else empty end' <<< "$resp")
+    if [ -z "$wait" ] || [ "$attempt" -eq 5 ]; then break; fi
+    # 같이 막힌 다른 실행과 겹치지 않게 1~3초를 더 기다린다.
+    sleep "$(jq -n --argjson w "$wait" --argjson r "$((RANDOM % 3 + 1))" '[$w, 30] | min + $r')"
+  done
+  printf '%s\n' "$resp"
 }
 
 # github 로그인 → Discord 멘션(매핑 없으면 @로그인, 핑 안 감)
@@ -65,13 +93,36 @@ update_thread() {
   [ -n "$(jq -r '.id // empty' <<< "$resp")" ] || echo "::warning::스레드 상태 변경 실패: $resp"
 }
 
+# 본문에 있는 링크를 <>로 감싸, 링크는 눌리게 두고 Discord의 미리보기 카드만 막는다.
+no_embed() {
+  sed -E -e 's#\]\((https?://[^)<>[:space:]]+)\)#](<\1>)#g' -e 's#(^|[^<`[])(https?://[^)<>[:space:]]+)#\1<\2>#g'
+}
+
 join_lines() { paste -sd ',' - | sed 's/,/, /g'; }
 
+# 사람별 마지막 리뷰 상태를 {"로그인": "APPROVED"} 형태로 만든다.
+# 승인이나 수정 요청 뒤에 남긴 단순 코멘트는 그 상태를 바꾸지 않는다.
+review_states() {
+  jq -c --arg a "$AUTHOR" '
+    reduce (.[] | select(.user != null and .user.login != $a and .state != "PENDING")) as $r ({};
+      if $r.state == "COMMENTED" and has($r.user.login) then . else .[$r.user.login] = $r.state end)
+  ' <<< "$REVIEWS_JSON"
+}
+
+# GitHub은 리뷰를 남긴 사람을 requested_reviewers에서 빼므로, 리뷰한 사람을 합쳐 표시한다.
+# 다시 요청받은 사람은 아직 리뷰하지 않은 것으로 본다.
 reviewer_text() {
-  local logins teams out=""
-  logins=$(live '.requested_reviewers[]?.login')
+  local requested reviewed teams out="" login state mark
+  requested=$(live '.requested_reviewers[]?.login')
+  reviewed=$(jq -r --argjson p "$(live '[.requested_reviewers[]?.login]')" \
+    'to_entries[] | select(.key as $k | $p | index($k) | not) | "\(.key) \(.value)"' <<< "$(review_states)")
   teams=$(live '.requested_teams[]?.name')
-  while IFS= read -r l; do [ -z "$l" ] || out+="$(mention "$l")"$'\n'; done <<< "$logins"
+  while read -r login state; do
+    [ -n "$login" ] || continue
+    case "$state" in APPROVED) mark=" ✅" ;; CHANGES_REQUESTED) mark=" 🛠️" ;; COMMENTED) mark=" 💬" ;; *) mark="" ;; esac
+    out+="$(mention "$login")$mark"$'\n'
+  done <<< "$reviewed"
+  while IFS= read -r l; do [ -z "$l" ] || out+="$(mention "$l")"$'\n'; done <<< "$requested"
   while IFS= read -r t; do [ -z "$t" ] || out+="@$t"$'\n'; done <<< "$teams"
   [ -n "$out" ] || { echo "없음"; return; }
   printf '%s' "$out" | join_lines
@@ -97,28 +148,45 @@ issue_text() {
   printf '%s' "$out"
 }
 
-# PR 템플릿의 "## What is this PR? 🔍" 섹션을 "• ..." 목록으로 만든다.
-# HTML 주석, <br>, 이미지는 제외한다. 길면 잘라 아래의 작성자·리뷰어 정보가 밀려나지 않게 한다.
+# PR 템플릿의 "## What is this PR? 🔍" 섹션에서 첫 소제목(###)이나 구분선(---) 전까지를 "• ..." 목록으로 만든다.
+# 카드에서는 핵심만 보이도록 표, 인용, 코드, 접은 글, 이미지를 빼고 최대 SUMMARY_LINES줄만 쓴다.
 summary_text() {
   local text
-  text=$(awk '
+  text=$(awk -v max="$SUMMARY_LINES" '
     in_c { if ($0 ~ /-->/) in_c = 0; next }
     /<!--/ { if ($0 !~ /-->/) in_c = 1; next }
     /^##[[:space:]]/ { if (in_s) exit; if ($0 ~ /What is this PR/) in_s = 1; next }
-    in_s && /^---/ { exit }
-    in_s {
+    !in_s { next }
+    /^[[:space:]]*```/ { in_code = !in_code; next }
+    in_code { next }
+    /<details/ { in_d = 1 }
+    in_d { if ($0 ~ /<\/details>/) in_d = 0; next }
+    /^###+[[:space:]]/ || /^---/ { if (n) exit; next }
+    /^[[:space:]]*[|>]/ { next }
+    {
       s = $0
       gsub(/<br[[:space:]]*\/?>/, "", s)
       gsub(/<img[^>]*>/, "", s)
       gsub(/!\[[^]]*\]\([^)]*\)/, "", s)
-      sub(/^[[:space:]]*(([-*]|#+)[[:space:]]+)?/, "", s)
-      sub(/[[:space:]]+$/, "", s)
-      if (s != "") { out = out (n++ ? "\n" : "") "• " s }
+      sub(/^[[:space:]]*[-*][[:space:]]+/, "", s)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+      if (s == "") next
+      if (n == max) { out = out "\n• …"; exit }
+      out = out (n++ ? "\n" : "") "• " s
     }
     END { print (n ? out : "요약 없음") }
   ' <<< "$PR_BODY")
-  if [ "${#text}" -gt 900 ]; then text="${text:0:900}…"; fi
-  echo "$text"
+  if [ "${#text}" -gt 600 ]; then text="${text:0:600}…"; fi
+  no_embed <<< "$text"
+}
+
+# Vercel 봇의 PR 댓글에 있는 미리보기 주소. 브랜치마다 고정이라 푸시해도 바뀌지 않는다.
+# 아직 댓글이 없으면 비워 두고, CI 완료 같은 다음 이벤트에서 채운다.
+preview_text() {
+  local url
+  url=$(jq -r 'select(.login == "vercel[bot]") | .body' <<< "$COMMENTS_JSON" \
+    | grep -oE '\[Preview\]\(https://[a-z0-9.-]+\.vercel\.app' | sed -n '1s/^\[Preview\](//p' || true)
+  [ -z "$url" ] || printf '\n**Preview**: [🔗 미리보기 열기](<%s>)' "$url"
 }
 
 build_message() {
@@ -134,7 +202,7 @@ $(issue_text)
 $(summary_text)
 
 **Author**: $(mention "$AUTHOR")
-**Branch**: \`$HEAD_REF\` → \`$BASE_REF\`
+**Branch**: \`$HEAD_REF\` → \`$BASE_REF\`$(preview_text)
 **Reviewer**: $(reviewer_text)
 **Label**: $(label_text)
 EOF
@@ -143,8 +211,29 @@ EOF
   echo "${text:0:1900}"
 }
 
+# message_json 내용 [알림받을_GitHub_로그인]
+# 로그인을 넘기면 그 사람에게만 알림이 가고, 나머지 멘션은 이름만 표시된다.
 message_json() {
-  jq -n --arg c "$1" '{content: $c, allowed_mentions: {parse: ["users"]}}'
+  if [ $# -ge 2 ]; then
+    jq -n --arg c "$1" --arg l "$2" --argjson m "$DISCORD_USER_MAP" \
+      '{content: $c, allowed_mentions: {parse: [], users: [$m[$l] // empty]}}'
+  else
+    jq -n --arg c "$1" '{content: $c, allowed_mentions: {parse: ["users"]}}'
+  fi
+}
+
+# 제출된 리뷰의 본문(최대 300자), 코드 코멘트 수, 링크
+review_detail() {
+  local body count
+  body=$(event '.review.body // ""' | tr -d '\r' | sed '/^[[:space:]]*$/d')
+  if [ "${#body}" -gt 300 ]; then body="${body:0:300}…"; fi
+  [ -z "$body" ] || no_embed <<< "$body" | sed 's/^/> /'
+  count=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/reviews/$(event '.review.id')/comments" --jq '.[].id' | wc -l | tr -d ' ')
+  if [ "$count" -gt 0 ]; then
+    echo "[코드 코멘트 ${count}개 보기](<$(event '.review.html_url')>)"
+  else
+    echo "[리뷰 보기](<$(event '.review.html_url')>)"
+  fi
 }
 
 # 기본 토큰으로 지정한 리뷰어는 review_requested 이벤트를 만들지 않아 나중에 알 수 없다.
@@ -160,20 +249,83 @@ wait_for_reviewers() {
   echo "::warning::리뷰어 자동 지정을 기다렸지만 ${AUTO_REVIEWER_COUNT}명이 되지 않아 현재 상태로 알립니다."
 }
 
+# PR을 최신 base 브랜치와 합쳐 보고 CONFLICT(yes|no|unknown)와 CONFLICT_FILES를 채운다.
+# GitHub의 mergeable은 base 브랜치가 바뀌어도 이전 결과를 그대로 줄 수 있어 사용하지 않는다.
+check_conflict() {
+  local dir out code=0
+  CONFLICT="unknown"
+  CONFLICT_FILES=""
+  dir=$(mktemp -d)
+  git init -q --bare "$dir"
+  if ! git -C "$dir" fetch -q "${GITHUB_SERVER_URL:-https://github.com}/$REPO.git" \
+    "+refs/heads/$(live '.base.ref'):refs/heads/base" "+refs/pull/$PR_NUMBER/head:refs/heads/pr"; then
+    echo "::warning::브랜치를 가져오지 못해 충돌 여부를 확인하지 못했습니다."
+    return 0
+  fi
+  out=$(git -C "$dir" -c core.quotePath=false merge-tree --write-tree --name-only --no-messages base pr) || code=$?
+  case "$code" in
+    0) CONFLICT="no" ;;
+    1)
+      CONFLICT="yes"
+      # 첫 줄은 합친 결과의 id이고, 다음 줄부터 충돌한 파일이다.
+      CONFLICT_FILES=$(jq -Rrs 'split("\n")[1:] | map(select(. != "")) |
+        (.[:5] | map("`\(.)`") | join(", ")) + (if length > 5 then " 외 \(length - 5)개" else "" end)' <<< "$out")
+      ;;
+    *) echo "::warning::충돌 여부를 확인하지 못했습니다." ;;
+  esac
+}
+
+# 실패한 CI의 작업과 단계 이름, 로그 링크
+ci_failure_detail() {
+  # shellcheck disable=SC2016 # $c, $step은 셸이 아닌 jq 변수다.
+  gh api --paginate "repos/$REPO/actions/runs/$(event '.workflow_run.id')/jobs" --jq '
+    .jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")
+    | .conclusion as $c | (first(.steps[]? | select(.conclusion == $c) | .name) // "") as $step
+    | "> " + .name + (if $step == "" then "" else " › " + ($step | ltrimstr("Run ")) end)'
+  echo "[로그 보기](<$(event '.workflow_run.html_url')>)"
+}
+
+# 승인된 PR이 머지되려면 더 필요한 것을 나열한다. 없으면 빈 값이다.
+# CI는 브랜치 규칙의 필수 항목이 아니어서 GitHub의 머지 가능 여부에 반영되지 않으므로 직접 확인한다.
+merge_blockers() {
+  local ci out=""
+  case "$CONFLICT" in
+    no) ;;
+    yes) out+="충돌 해결"$'\n' ;;
+    *) out+="충돌 여부 확인"$'\n' ;;
+  esac
+  ci=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$(live '.head.sha')&event=pull_request&per_page=1" \
+    --jq '.workflow_runs[0].conclusion // ""')
+  [ "$ci" = "success" ] || out+="CI 통과"$'\n'
+  [ -z "$out" ] || printf '%s' "$out" | join_lines
+}
+
 PR_JSON=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+REVIEWS_JSON=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/reviews" | jq -cs 'add // []')
 
 # ---------- 저장된 Discord 메타데이터 조회 ----------
 
 # 조회 실패를 "저장된 정보 없음"으로 오해하면 카드가 중복되므로, 조회와 파싱을 분리해 조회 실패 시 종료한다.
-BOT_COMMENTS=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
-  --jq '.[] | select(.user.login == "github-actions[bot]") | .body')
+COMMENTS_JSON=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" --jq '.[] | {login: .user.login, body}')
+BOT_COMMENTS=$(jq -r 'select(.login == "github-actions[bot]") | .body' <<< "$COMMENTS_JSON")
 META=$(sed -nE 's/.*<!-- discord-pr-bot: (\{[^}]*\}) -->.*/\1/p' <<< "$BOT_COMMENTS" | tail -n 1)
 
 # 닫힌 PR의 본문을 수정해도 상태 표시가 사라지지 않도록, 이벤트가 아닌 PR 상태로 판단한다.
 STATUS=""
+BLOCKERS=""
+CONFLICT=""
+[ "$STATE" = "closed" ] || check_conflict
 if [ "$STATE" = "closed" ]; then
   if [ "$MERGED" = "true" ]; then STATUS="✅ 머지 완료"; else STATUS="🗑️ 머지 없이 종료됨"; fi
+# 필요한 승인 수는 브랜치 규칙에 따라 GitHub이 판단한다.
+elif [ "$(gh pr view "$PR_NUMBER" --repo "$REPO" --json reviewDecision --jq '.reviewDecision')" = "APPROVED" ]; then
+  BLOCKERS=$(merge_blockers)
+  if [ -z "$BLOCKERS" ]; then STATUS="$READY_STATUS"; else STATUS="$APPROVED_STATUS"; fi
 fi
+
+# 카드의 상태 표시. 충돌은 승인 상태와 따로 한 줄로 보여 준다.
+CARD_STATUS="$STATUS"
+if [ "$CONFLICT" = "yes" ]; then CARD_STATUS="${STATUS:+$STATUS$'\n'}$CONFLICT_STATUS"; fi
 
 # ---------- 최초 알림: 부모 메시지 + 스레드 생성 ----------
 
@@ -198,9 +350,9 @@ if [ -z "$META" ]; then
 
   if [ -n "$MESSAGE_ID" ]; then
     echo "Reusing Discord message $MESSAGE_ID left by a previous run."
-    discord PATCH "/channels/$DISCORD_CHANNEL_ID/messages/$MESSAGE_ID" "$(message_json "$(build_message "$STATUS")")" > /dev/null
+    discord PATCH "/channels/$DISCORD_CHANNEL_ID/messages/$MESSAGE_ID" "$(message_json "$(build_message "$CARD_STATUS")")" > /dev/null
   else
-    RESP=$(discord POST "/channels/$DISCORD_CHANNEL_ID/messages" "$(message_json "$(build_message "$STATUS")")")
+    RESP=$(discord POST "/channels/$DISCORD_CHANNEL_ID/messages" "$(message_json "$(build_message "$CARD_STATUS")")")
     MESSAGE_ID=$(jq -r '.id // empty' <<< "$RESP")
     [ -n "$MESSAGE_ID" ] || { echo "Discord post failed: $RESP"; exit 1; }
   fi
@@ -247,16 +399,32 @@ CHANNEL_ID=$(jq -r '.channel_id' <<< "$META")
 MESSAGE_ID=$(jq -r '.message_id' <<< "$META")
 THREAD_ID=$(jq -r '.thread_id' <<< "$META")
 
-RESP=$(discord PATCH "/channels/$CHANNEL_ID/messages/$MESSAGE_ID" "$(message_json "$(build_message "$STATUS")")")
+# 승인 완료, 머지 가능, 충돌 알림을 한 번씩만 보내기 위해, 카드를 갱신하기 전에 표시돼 있던 상태를 읽는다.
+PREV_STATUS=""
+PREV_CONFLICT=""
+if [ "$STATE" = "open" ]; then
+  CARD=$(discord GET "/channels/$CHANNEL_ID/messages/$MESSAGE_ID")
+  [ -n "$(jq -r '.id // empty' <<< "$CARD")" ] || { echo "Discord read failed: $CARD"; exit 1; }
+  # card_line 상태...: 카드에 있는 상태 줄을 찾는다.
+  card_line() { jq -r '[(.content // "") | split("\n")[] | select(IN($ARGS.positional[]))][0] // ""' --args "$@" <<< "$CARD"; }
+  PREV_STATUS=$(card_line "$APPROVED_STATUS" "$READY_STATUS")
+  PREV_CONFLICT=$(card_line "$CONFLICT_STATUS")
+  # 이번에 확인하지 못했다면 이전 표시를 그대로 둔다.
+  if [ "$CONFLICT" = "unknown" ] && [ -n "$PREV_CONFLICT" ]; then
+    CARD_STATUS="${STATUS:+$STATUS$'\n'}$CONFLICT_STATUS"
+  fi
+fi
+
+RESP=$(discord PATCH "/channels/$CHANNEL_ID/messages/$MESSAGE_ID" "$(message_json "$(build_message "$CARD_STATUS")")")
 [ -n "$(jq -r '.id // empty' <<< "$RESP")" ] || { echo "Discord update failed: $RESP"; exit 1; }
 
 REPLY=""
+NOTIFY=()
 case "$ACTION" in
   review_requested)
     REVIEWER=$(event '.requested_reviewer.login // .requested_team.name // empty')
     # 이미 리뷰를 남긴 사람에게 다시 요청했다면 리뷰 반영 후 재요청이다
-    REVIEW_COUNT=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/reviews" \
-      | jq -s --arg r "$REVIEWER" '[.[][] | select(.user.login == $r)] | length')
+    REVIEW_COUNT=$(jq --arg r "$REVIEWER" '[.[] | select(.user.login == $r)] | length' <<< "$REVIEWS_JSON")
     if [ "$REVIEW_COUNT" -gt 0 ]; then
       REPLY="🔁 리뷰 재요청: $(mention "$REVIEWER")"
     # PR 을 열 때 지정된 리뷰어의 첫 요청은 GitHub 가 opened 와 함께 보내는 이벤트라,
@@ -269,10 +437,38 @@ case "$ACTION" in
     REVIEWER=$(event '.requested_reviewer.login // .requested_team.name // empty')
     REPLY="➖ 리뷰 요청 해제: $(mention "${REVIEWER:-unknown}")"
     ;;
+  submitted)
+    REVIEWER=$(event '.review.user.login')
+    # 작성자가 리뷰 코멘트에 답글을 달아도 리뷰 이벤트가 오므로 알리지 않는다.
+    if [ "$REVIEWER" != "$AUTHOR" ]; then
+      NOTIFY=("$AUTHOR")
+      case "$(event '.review.state | ascii_downcase')" in
+        approved) REPLY="👍 승인: $(mention "$REVIEWER") → $(mention "$AUTHOR")" ;;
+        changes_requested) REPLY="🛠️ 수정 요청: $(mention "$REVIEWER") → $(mention "$AUTHOR")" ;;
+        *) REPLY="💬 리뷰 달림: $(mention "$REVIEWER") → $(mention "$AUTHOR")" ;;
+      esac
+      REPLY+=$'\n'"$(review_detail)"
+      if [ -n "$STATUS" ] && [ "$STATE" = "open" ] && [ -z "$PREV_STATUS" ]; then
+        REPLY+=$'\n\n'"$APPROVED_STATUS! 필요한 승인을 모두 받았습니다."
+        [ -z "$BLOCKERS" ] || REPLY+=$'\n'"머지 전에 필요한 것: $BLOCKERS"
+      fi
+    fi
+    ;;
   synchronize)
     SHA=$(event '.pull_request.head.sha')
     COMMIT_MSG=$(gh api "repos/$REPO/commits/$SHA" --jq '.commit.message' | head -n 1)
     REPLY="🔨 새 커밋 푸시 (총 $(event '.pull_request.commits')개)"$'\n'"> \`${SHA:0:7}\` $COMMIT_MSG"
+    ;;
+  ci_completed)
+    # 그사이 새 커밋이 올라왔다면 지난 커밋의 결과이므로 알리지 않는다.
+    if [ "$STATE" = "open" ] && [ "$(event '.workflow_run.head_sha')" = "$(live '.head.sha')" ]; then
+      case "$(event '.workflow_run.conclusion')" in
+        failure | timed_out | startup_failure)
+          NOTIFY=("$AUTHOR")
+          REPLY="❌ CI 실패: $(mention "$AUTHOR")"$'\n'"$(ci_failure_detail)"
+          ;;
+      esac
+    fi
     ;;
   closed)
     if [ "$MERGED" = "true" ]; then REPLY="✅ \`$BASE_REF\` 에 머지되었습니다."; else REPLY="🗑️ PR이 머지 없이 닫혔습니다."; fi
@@ -281,13 +477,25 @@ case "$ACTION" in
   ready_for_review) REPLY="👀 리뷰 준비가 완료되었습니다." ;;
 esac
 
+# 승인, 충돌, CI를 모두 통과한 순간에 알린다. 새 커밋을 푸시하면 CI가 끝난 뒤 다시 알린다.
+if [ "$STATUS" = "$READY_STATUS" ] && [ "$PREV_STATUS" != "$READY_STATUS" ]; then
+  if [ -n "$REPLY" ]; then REPLY+=$'\n'; else NOTIFY=("$AUTHOR"); fi
+  REPLY+="$READY_STATUS! 충돌이 없고 CI도 통과했습니다. $(mention "$AUTHOR")"
+fi
+
+# 충돌이 새로 생겼을 때만 알린다. 해결하면 카드 표시가 사라지고, 다시 생기면 또 알린다.
+if [ "$CONFLICT" = "yes" ] && [ -z "$PREV_CONFLICT" ]; then
+  if [ -n "$REPLY" ]; then REPLY+=$'\n\n'; else NOTIFY=("$AUTHOR"); fi
+  REPLY+="⚠️ \`$BASE_REF\` 브랜치와 충돌이 생겼습니다. $(mention "$AUTHOR")"$'\n'"> $CONFLICT_FILES"
+fi
+
 # 다시 열리면 보관을 풀고 이름의 ✅/🗑️ 표시를 뗀다(답글보다 먼저)
 if [ "$ACTION" = "reopened" ]; then
   update_thread "$THREAD_ID" "$(thread_name)" false
 fi
 
 if [ -n "$REPLY" ]; then
-  RESP=$(discord POST "/channels/$THREAD_ID/messages" "$(message_json "$REPLY")")
+  RESP=$(discord POST "/channels/$THREAD_ID/messages" "$(message_json "$REPLY" ${NOTIFY[@]+"${NOTIFY[@]}"})")
   [ -n "$(jq -r '.id // empty' <<< "$RESP")" ] || { echo "Discord thread reply failed: $RESP"; exit 1; }
 fi
 
