@@ -53,6 +53,22 @@ Actions에서 버튼을 눌러 `dev`를 운영 환경에 배포합니다.
 
 Vercel에서 직접 재배포하거나 이전 배포로 되돌린 것은 알리지 않습니다.
 
+## 운영 사이트 주소가 바뀌면
+
+배포 알림의 **사이트 열기** 링크는 GitHub 변수 `PRODUCTION_URL`의 주소로 연결됩니다. 지금은 Vercel 기본 주소(`https://transfer-trace-client.vercel.app`)이며, 정식 도메인을 연결하면 이 값을 바꿉니다. 코드 수정은 필요 없습니다.
+
+1. Vercel의 **Settings → Domains**에서 새 도메인을 추가하고, 안내에 따라 DNS를 설정합니다.
+2. 새 주소로 접속해 사이트가 열리는지 확인합니다.
+3. 저장소의 **Settings → Secrets and variables → Actions → Variables**에서 `PRODUCTION_URL`을 `https://`까지 포함한 새 주소로 바꿉니다. 터미널에서는 아래 명령어를 사용합니다.
+
+```bash
+gh variable set PRODUCTION_URL --repo Team-Transfer-TRACE/Transfer-TRACE-Client --body "https://새-도메인"
+```
+
+- 다음 배포 알림부터 새 주소로 연결됩니다. 바꾸지 않아도 배포와 알림은 그대로 되고, 링크만 이전 주소로 연결됩니다.
+- 이 값은 알림 링크에만 사용합니다. 저장소 소개란의 주소와, 백엔드 허용 주소(CORS)나 로그인 리다이렉트처럼 도메인을 등록해 둔 다른 설정도 함께 확인합니다.
+- 도메인을 바꾼 사람은 이 문서의 현재 주소도 수정합니다.
+
 ## 문제가 생겼을 때
 
 - **배포한 화면에 문제가 있으면** Vercel에서 이전 배포로 되돌린(Instant Rollback) 뒤, `dev`에서 고쳐 `patch`로 다시 배포합니다. 되돌린 동안에는 새 배포가 운영 주소에 자동으로 연결되지 않으므로, 다시 배포한 뒤 Vercel에서 그 배포를 직접 운영으로 승격합니다.
