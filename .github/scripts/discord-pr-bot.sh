@@ -18,17 +18,24 @@ AUTO_REVIEWER_COUNT=3 # auto-assign.yml의 REVIEWER_COUNT와 같게 유지한다
 WAIT_SECONDS="${WAIT_SECONDS:-5}"
 APPROVED_STATUS="🎉 승인 완료"
 READY_STATUS="🚀 머지 가능"
+CONFLICT_STATUS="⚠️ 충돌 해결 필요"
 [ -n "${DISCORD_USER_MAP:-}" ] || DISCORD_USER_MAP='{}'
 
 event() { jq -r "$1" "$GITHUB_EVENT_PATH"; }
 # 자동 지정된 리뷰어·라벨은 이벤트 JSON에 없으므로 PR의 현재 값을 조회해 읽는다.
 live() { jq -r "$1" <<< "$PR_JSON"; }
 
-# CI 완료 이벤트에는 PR 정보가 번호만 있으므로, PR을 조회해 다른 이벤트와 같은 형태로 만든다.
-if [ "$(event '.workflow_run != null')" = "true" ]; then
+# CI 완료와 dev 업데이트에는 PR 정보가 번호만 있으므로, PR을 조회해 다른 이벤트와 같은 형태로 만든다.
+# dev가 업데이트되면 discord-pr-check.yml이 열린 PR마다 UPDATED_PR_NUMBER를 넘겨 실행한다.
+if [ -n "${UPDATED_PR_NUMBER:-}" ] || [ "$(event '.workflow_run != null')" = "true" ]; then
   PR_EVENT=$(mktemp)
-  gh api "repos/$REPO/pulls/$(event '.workflow_run.pull_requests[0].number')" \
-    | jq '{action: "ci_completed", pull_request: .}' > "$PR_EVENT"
+  if [ -n "${UPDATED_PR_NUMBER:-}" ]; then
+    gh api "repos/$REPO/pulls/$UPDATED_PR_NUMBER" | jq '{action: "base_updated", pull_request: .}' > "$PR_EVENT"
+  else
+    gh api "repos/$REPO/pulls/$(event '.workflow_run.pull_requests[0].number')" \
+      | jq --argjson run "$(event '.workflow_run | tojson')" \
+        '{action: "ci_completed", pull_request: ., workflow_run: $run}' > "$PR_EVENT"
+  fi
   GITHUB_EVENT_PATH="$PR_EVENT"
 fi
 
@@ -210,19 +217,49 @@ wait_for_reviewers() {
   echo "::warning::리뷰어 자동 지정을 기다렸지만 ${AUTO_REVIEWER_COUNT}명이 되지 않아 현재 상태로 알립니다."
 }
 
+# PR을 최신 base 브랜치와 합쳐 보고 CONFLICT(yes|no|unknown)와 CONFLICT_FILES를 채운다.
+# GitHub의 mergeable은 base 브랜치가 바뀌어도 이전 결과를 그대로 줄 수 있어 사용하지 않는다.
+check_conflict() {
+  local dir out code=0
+  CONFLICT="unknown"
+  CONFLICT_FILES=""
+  dir=$(mktemp -d)
+  git init -q --bare "$dir"
+  if ! git -C "$dir" fetch -q "${GITHUB_SERVER_URL:-https://github.com}/$REPO.git" \
+    "+refs/heads/$(live '.base.ref'):refs/heads/base" "+refs/pull/$PR_NUMBER/head:refs/heads/pr"; then
+    echo "::warning::브랜치를 가져오지 못해 충돌 여부를 확인하지 못했습니다."
+    return 0
+  fi
+  out=$(git -C "$dir" -c core.quotePath=false merge-tree --write-tree --name-only --no-messages base pr) || code=$?
+  case "$code" in
+    0) CONFLICT="no" ;;
+    1)
+      CONFLICT="yes"
+      # 첫 줄은 합친 결과의 id이고, 다음 줄부터 충돌한 파일이다.
+      CONFLICT_FILES=$(jq -Rrs 'split("\n")[1:] | map(select(. != "")) |
+        (.[:5] | map("`\(.)`") | join(", ")) + (if length > 5 then " 외 \(length - 5)개" else "" end)' <<< "$out")
+      ;;
+    *) echo "::warning::충돌 여부를 확인하지 못했습니다." ;;
+  esac
+}
+
+# 실패한 CI의 작업과 단계 이름, 로그 링크
+ci_failure_detail() {
+  # shellcheck disable=SC2016 # $c, $step은 셸이 아닌 jq 변수다.
+  gh api --paginate "repos/$REPO/actions/runs/$(event '.workflow_run.id')/jobs" --jq '
+    .jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")
+    | .conclusion as $c | (first(.steps[]? | select(.conclusion == $c) | .name) // "") as $step
+    | "> " + .name + (if $step == "" then "" else " › " + ($step | ltrimstr("Run ")) end)'
+  echo "[로그 보기](<$(event '.workflow_run.html_url')>)"
+}
+
 # 승인된 PR이 머지되려면 더 필요한 것을 나열한다. 없으면 빈 값이다.
 # CI는 브랜치 규칙의 필수 항목이 아니어서 GitHub의 머지 가능 여부에 반영되지 않으므로 직접 확인한다.
 merge_blockers() {
   local ci out=""
-  # GitHub이 충돌 여부를 계산하는 동안에는 mergeable이 null이다.
-  for _ in {1..5}; do
-    [ "$(live '.mergeable')" = "null" ] || break
-    sleep "$WAIT_SECONDS"
-    PR_JSON=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
-  done
-  case "$(live '.mergeable')" in
-    true) ;;
-    false) out+="충돌 해결"$'\n' ;;
+  case "$CONFLICT" in
+    no) ;;
+    yes) out+="충돌 해결"$'\n' ;;
     *) out+="충돌 여부 확인"$'\n' ;;
   esac
   ci=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$(live '.head.sha')&event=pull_request&per_page=1" \
@@ -244,6 +281,8 @@ META=$(sed -nE 's/.*<!-- discord-pr-bot: (\{[^}]*\}) -->.*/\1/p' <<< "$BOT_COMME
 # 닫힌 PR의 본문을 수정해도 상태 표시가 사라지지 않도록, 이벤트가 아닌 PR 상태로 판단한다.
 STATUS=""
 BLOCKERS=""
+CONFLICT=""
+[ "$STATE" = "closed" ] || check_conflict
 if [ "$STATE" = "closed" ]; then
   if [ "$MERGED" = "true" ]; then STATUS="✅ 머지 완료"; else STATUS="🗑️ 머지 없이 종료됨"; fi
 # 필요한 승인 수는 브랜치 규칙에 따라 GitHub이 판단한다.
@@ -251,6 +290,10 @@ elif [ "$(gh pr view "$PR_NUMBER" --repo "$REPO" --json reviewDecision --jq '.re
   BLOCKERS=$(merge_blockers)
   if [ -z "$BLOCKERS" ]; then STATUS="$READY_STATUS"; else STATUS="$APPROVED_STATUS"; fi
 fi
+
+# 카드의 상태 표시. 충돌은 승인 상태와 따로 한 줄로 보여 준다.
+CARD_STATUS="$STATUS"
+if [ "$CONFLICT" = "yes" ]; then CARD_STATUS="${STATUS:+$STATUS$'\n'}$CONFLICT_STATUS"; fi
 
 # ---------- 최초 알림: 부모 메시지 + 스레드 생성 ----------
 
@@ -275,9 +318,9 @@ if [ -z "$META" ]; then
 
   if [ -n "$MESSAGE_ID" ]; then
     echo "Reusing Discord message $MESSAGE_ID left by a previous run."
-    discord PATCH "/channels/$DISCORD_CHANNEL_ID/messages/$MESSAGE_ID" "$(message_json "$(build_message "$STATUS")")" > /dev/null
+    discord PATCH "/channels/$DISCORD_CHANNEL_ID/messages/$MESSAGE_ID" "$(message_json "$(build_message "$CARD_STATUS")")" > /dev/null
   else
-    RESP=$(discord POST "/channels/$DISCORD_CHANNEL_ID/messages" "$(message_json "$(build_message "$STATUS")")")
+    RESP=$(discord POST "/channels/$DISCORD_CHANNEL_ID/messages" "$(message_json "$(build_message "$CARD_STATUS")")")
     MESSAGE_ID=$(jq -r '.id // empty' <<< "$RESP")
     [ -n "$MESSAGE_ID" ] || { echo "Discord post failed: $RESP"; exit 1; }
   fi
@@ -324,15 +367,23 @@ CHANNEL_ID=$(jq -r '.channel_id' <<< "$META")
 MESSAGE_ID=$(jq -r '.message_id' <<< "$META")
 THREAD_ID=$(jq -r '.thread_id' <<< "$META")
 
-# 승인 완료와 머지 가능 알림을 한 번씩만 보내기 위해, 카드를 갱신하기 전에 표시돼 있던 상태를 읽는다.
+# 승인 완료, 머지 가능, 충돌 알림을 한 번씩만 보내기 위해, 카드를 갱신하기 전에 표시돼 있던 상태를 읽는다.
 PREV_STATUS=""
-if [ "$STATUS" = "$APPROVED_STATUS" ] || [ "$STATUS" = "$READY_STATUS" ]; then
-  PREV_STATUS=$(discord GET "/channels/$CHANNEL_ID/messages/$MESSAGE_ID" \
-    | jq -r --arg a "$APPROVED_STATUS" --arg r "$READY_STATUS" \
-      '[(.content // "") | split("\n")[] | select(. == $a or . == $r)][0] // ""')
+PREV_CONFLICT=""
+if [ "$STATE" = "open" ]; then
+  CARD=$(discord GET "/channels/$CHANNEL_ID/messages/$MESSAGE_ID")
+  [ -n "$(jq -r '.id // empty' <<< "$CARD")" ] || { echo "Discord read failed: $CARD"; exit 1; }
+  # card_line 상태...: 카드에 있는 상태 줄을 찾는다.
+  card_line() { jq -r '[(.content // "") | split("\n")[] | select(IN($ARGS.positional[]))][0] // ""' --args "$@" <<< "$CARD"; }
+  PREV_STATUS=$(card_line "$APPROVED_STATUS" "$READY_STATUS")
+  PREV_CONFLICT=$(card_line "$CONFLICT_STATUS")
+  # 이번에 확인하지 못했다면 이전 표시를 그대로 둔다.
+  if [ "$CONFLICT" = "unknown" ] && [ -n "$PREV_CONFLICT" ]; then
+    CARD_STATUS="${STATUS:+$STATUS$'\n'}$CONFLICT_STATUS"
+  fi
 fi
 
-RESP=$(discord PATCH "/channels/$CHANNEL_ID/messages/$MESSAGE_ID" "$(message_json "$(build_message "$STATUS")")")
+RESP=$(discord PATCH "/channels/$CHANNEL_ID/messages/$MESSAGE_ID" "$(message_json "$(build_message "$CARD_STATUS")")")
 [ -n "$(jq -r '.id // empty' <<< "$RESP")" ] || { echo "Discord update failed: $RESP"; exit 1; }
 
 REPLY=""
@@ -376,6 +427,17 @@ case "$ACTION" in
     COMMIT_MSG=$(gh api "repos/$REPO/commits/$SHA" --jq '.commit.message' | head -n 1)
     REPLY="🔨 새 커밋 푸시 (총 $(event '.pull_request.commits')개)"$'\n'"> \`${SHA:0:7}\` $COMMIT_MSG"
     ;;
+  ci_completed)
+    # 그사이 새 커밋이 올라왔다면 지난 커밋의 결과이므로 알리지 않는다.
+    if [ "$STATE" = "open" ] && [ "$(event '.workflow_run.head_sha')" = "$(live '.head.sha')" ]; then
+      case "$(event '.workflow_run.conclusion')" in
+        failure | timed_out | startup_failure)
+          NOTIFY=("$AUTHOR")
+          REPLY="❌ CI 실패: $(mention "$AUTHOR")"$'\n'"$(ci_failure_detail)"
+          ;;
+      esac
+    fi
+    ;;
   closed)
     if [ "$MERGED" = "true" ]; then REPLY="✅ \`$BASE_REF\` 에 머지되었습니다."; else REPLY="🗑️ PR이 머지 없이 닫혔습니다."; fi
     ;;
@@ -387,6 +449,12 @@ esac
 if [ "$STATUS" = "$READY_STATUS" ] && [ "$PREV_STATUS" != "$READY_STATUS" ]; then
   if [ -n "$REPLY" ]; then REPLY+=$'\n'; else NOTIFY=("$AUTHOR"); fi
   REPLY+="$READY_STATUS! 충돌이 없고 CI도 통과했습니다. $(mention "$AUTHOR")"
+fi
+
+# 충돌이 새로 생겼을 때만 알린다. 해결하면 카드 표시가 사라지고, 다시 생기면 또 알린다.
+if [ "$CONFLICT" = "yes" ] && [ -z "$PREV_CONFLICT" ]; then
+  if [ -n "$REPLY" ]; then REPLY+=$'\n\n'; else NOTIFY=("$AUTHOR"); fi
+  REPLY+="⚠️ \`$BASE_REF\` 브랜치와 충돌이 생겼습니다. $(mention "$AUTHOR")"$'\n'"> $CONFLICT_FILES"
 fi
 
 # 다시 열리면 보관을 풀고 이름의 ✅/🗑️ 표시를 뗀다(답글보다 먼저)
