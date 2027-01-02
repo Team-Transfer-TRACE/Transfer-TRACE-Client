@@ -37,6 +37,7 @@ export default defineConfig([
       "better-tailwindcss": { entryPoint: "src/app/globals.css" },
     },
     rules: {
+      "better-tailwindcss/no-conflicting-classes": "error",
       "better-tailwindcss/no-duplicate-classes": "error",
       "better-tailwindcss/no-unknown-classes": "error",
     },
