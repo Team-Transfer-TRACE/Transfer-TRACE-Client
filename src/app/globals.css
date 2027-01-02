@@ -11,6 +11,6 @@
   }
 
   body {
-    @apply typo-body bg-bg-page text-text-primary antialiased;
+    @apply bg-bg-page typo-body text-text-primary antialiased;
   }
 }

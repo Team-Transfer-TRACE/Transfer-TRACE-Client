@@ -87,6 +87,7 @@ export function WishCard({ title, onSelect }: WishCardProps) {
 
 - 라이트 모드만 지원합니다. `dark:`는 사용하지 않습니다.
 - 색상과 글자 크기는 임의 값 대신 디자인 토큰을 사용합니다. 토큰은 `src/shared/styles`에서 관리합니다.
+- 클래스를 상수로 분리할 때는 문자열을 `cn()`으로 감쌉니다. 그래야 클래스 정렬과 린트가 적용됩니다. (예: `primary: cn("bg-blue-600 text-white")`)
 
 ### 데이터와 에러
 
