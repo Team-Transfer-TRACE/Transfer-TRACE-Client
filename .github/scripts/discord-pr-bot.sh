@@ -84,6 +84,11 @@ update_thread() {
   [ -n "$(jq -r '.id // empty' <<< "$resp")" ] || echo "::warning::스레드 상태 변경 실패: $resp"
 }
 
+# 본문에 있는 링크를 <>로 감싸, 링크는 눌리게 두고 Discord의 미리보기 카드만 막는다.
+no_embed() {
+  sed -E -e 's#\]\((https?://[^)<>[:space:]]+)\)#](<\1>)#g' -e 's#(^|[^<`[])(https?://[^)<>[:space:]]+)#\1<\2>#g'
+}
+
 join_lines() { paste -sd ',' - | sed 's/,/, /g'; }
 
 # 사람별 마지막 리뷰 상태를 {"로그인": "APPROVED"} 형태로 만든다.
@@ -163,7 +168,7 @@ summary_text() {
     END { print (n ? out : "요약 없음") }
   ' <<< "$PR_BODY")
   if [ "${#text}" -gt 600 ]; then text="${text:0:600}…"; fi
-  echo "$text"
+  no_embed <<< "$text"
 }
 
 # Vercel 봇의 PR 댓글에 있는 미리보기 주소. 브랜치마다 고정이라 푸시해도 바뀌지 않는다.
@@ -213,7 +218,7 @@ review_detail() {
   local body count
   body=$(event '.review.body // ""' | tr -d '\r' | sed '/^[[:space:]]*$/d')
   if [ "${#body}" -gt 300 ]; then body="${body:0:300}…"; fi
-  [ -z "$body" ] || sed 's/^/> /' <<< "$body"
+  [ -z "$body" ] || no_embed <<< "$body" | sed 's/^/> /'
   count=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/reviews/$(event '.review.id')/comments" --jq '.[].id' | wc -l | tr -d ' ')
   if [ "$count" -gt 0 ]; then
     echo "[코드 코멘트 ${count}개 보기](<$(event '.review.html_url')>)"
