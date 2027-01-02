@@ -16,6 +16,7 @@ REPO="$GITHUB_REPOSITORY"
 REPO_NAME="${REPO#*/}"
 AUTO_REVIEWER_COUNT=3 # auto-assign.yml의 REVIEWER_COUNT와 같게 유지한다.
 WAIT_SECONDS="${WAIT_SECONDS:-5}"
+SUMMARY_LINES=6 # 카드의 작업 요약 최대 줄 수
 APPROVED_STATUS="🎉 승인 완료"
 READY_STATUS="🚀 머지 가능"
 CONFLICT_STATUS="⚠️ 충돌 해결 필요"
@@ -133,27 +134,35 @@ issue_text() {
   printf '%s' "$out"
 }
 
-# PR 템플릿의 "## What is this PR? 🔍" 섹션을 "• ..." 목록으로 만든다.
-# HTML 주석, <br>, 이미지는 제외한다. 길면 잘라 아래의 작성자·리뷰어 정보가 밀려나지 않게 한다.
+# PR 템플릿의 "## What is this PR? 🔍" 섹션에서 첫 소제목(###)이나 구분선(---) 전까지를 "• ..." 목록으로 만든다.
+# 카드에서는 핵심만 보이도록 표, 인용, 코드, 접은 글, 이미지를 빼고 최대 SUMMARY_LINES줄만 쓴다.
 summary_text() {
   local text
-  text=$(awk '
+  text=$(awk -v max="$SUMMARY_LINES" '
     in_c { if ($0 ~ /-->/) in_c = 0; next }
     /<!--/ { if ($0 !~ /-->/) in_c = 1; next }
     /^##[[:space:]]/ { if (in_s) exit; if ($0 ~ /What is this PR/) in_s = 1; next }
-    in_s && /^---/ { exit }
-    in_s {
+    !in_s { next }
+    /^[[:space:]]*```/ { in_code = !in_code; next }
+    in_code { next }
+    /<details/ { in_d = 1 }
+    in_d { if ($0 ~ /<\/details>/) in_d = 0; next }
+    /^###+[[:space:]]/ || /^---/ { if (n) exit; next }
+    /^[[:space:]]*[|>]/ { next }
+    {
       s = $0
       gsub(/<br[[:space:]]*\/?>/, "", s)
       gsub(/<img[^>]*>/, "", s)
       gsub(/!\[[^]]*\]\([^)]*\)/, "", s)
-      sub(/^[[:space:]]*(([-*]|#+)[[:space:]]+)?/, "", s)
-      sub(/[[:space:]]+$/, "", s)
-      if (s != "") { out = out (n++ ? "\n" : "") "• " s }
+      sub(/^[[:space:]]*[-*][[:space:]]+/, "", s)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+      if (s == "") next
+      if (n == max) { out = out "\n• …"; exit }
+      out = out (n++ ? "\n" : "") "• " s
     }
     END { print (n ? out : "요약 없음") }
   ' <<< "$PR_BODY")
-  if [ "${#text}" -gt 900 ]; then text="${text:0:900}…"; fi
+  if [ "${#text}" -gt 600 ]; then text="${text:0:600}…"; fi
   echo "$text"
 }
 
