@@ -16,6 +16,7 @@ REPO="$GITHUB_REPOSITORY"
 REPO_NAME="${REPO#*/}"
 AUTO_REVIEWER_COUNT=3 # auto-assign.yml의 REVIEWER_COUNT와 같게 유지한다.
 WAIT_SECONDS="${WAIT_SECONDS:-5}"
+APPROVED_STATUS="🎉 승인 완료"
 [ -n "${DISCORD_USER_MAP:-}" ] || DISCORD_USER_MAP='{}'
 
 event() { jq -r "$1" "$GITHUB_EVENT_PATH"; }
@@ -31,7 +32,8 @@ AUTHOR=$(event '.pull_request.user.login')
 HEAD_REF=$(event '.pull_request.head.ref')
 BASE_REF=$(event '.pull_request.base.ref')
 IS_DRAFT=$(event '.pull_request.draft')
-MERGED=$(event '.pull_request.merged')
+# 리뷰 이벤트에는 merged 필드가 없어 merged_at으로 판단한다.
+MERGED=$(event '.pull_request.merged_at != null')
 STATE=$(event '.pull_request.state')
 
 # ---------- helpers ----------
@@ -67,11 +69,29 @@ update_thread() {
 
 join_lines() { paste -sd ',' - | sed 's/,/, /g'; }
 
+# 사람별 마지막 리뷰 상태를 {"로그인": "APPROVED"} 형태로 만든다.
+# 승인이나 수정 요청 뒤에 남긴 단순 코멘트는 그 상태를 바꾸지 않는다.
+review_states() {
+  jq -c --arg a "$AUTHOR" '
+    reduce (.[] | select(.user != null and .user.login != $a and .state != "PENDING")) as $r ({};
+      if $r.state == "COMMENTED" and has($r.user.login) then . else .[$r.user.login] = $r.state end)
+  ' <<< "$REVIEWS_JSON"
+}
+
+# GitHub은 리뷰를 남긴 사람을 requested_reviewers에서 빼므로, 리뷰한 사람을 합쳐 표시한다.
+# 다시 요청받은 사람은 아직 리뷰하지 않은 것으로 본다.
 reviewer_text() {
-  local logins teams out=""
-  logins=$(live '.requested_reviewers[]?.login')
+  local requested reviewed teams out="" login state mark
+  requested=$(live '.requested_reviewers[]?.login')
+  reviewed=$(jq -r --argjson p "$(live '[.requested_reviewers[]?.login]')" \
+    'to_entries[] | select(.key as $k | $p | index($k) | not) | "\(.key) \(.value)"' <<< "$(review_states)")
   teams=$(live '.requested_teams[]?.name')
-  while IFS= read -r l; do [ -z "$l" ] || out+="$(mention "$l")"$'\n'; done <<< "$logins"
+  while read -r login state; do
+    [ -n "$login" ] || continue
+    case "$state" in APPROVED) mark=" ✅" ;; CHANGES_REQUESTED) mark=" 🛠️" ;; COMMENTED) mark=" 💬" ;; *) mark="" ;; esac
+    out+="$(mention "$login")$mark"$'\n'
+  done <<< "$reviewed"
+  while IFS= read -r l; do [ -z "$l" ] || out+="$(mention "$l")"$'\n'; done <<< "$requested"
   while IFS= read -r t; do [ -z "$t" ] || out+="@$t"$'\n'; done <<< "$teams"
   [ -n "$out" ] || { echo "없음"; return; }
   printf '%s' "$out" | join_lines
@@ -143,8 +163,29 @@ EOF
   echo "${text:0:1900}"
 }
 
+# message_json 내용 [알림받을_GitHub_로그인]
+# 로그인을 넘기면 그 사람에게만 알림이 가고, 나머지 멘션은 이름만 표시된다.
 message_json() {
-  jq -n --arg c "$1" '{content: $c, allowed_mentions: {parse: ["users"]}}'
+  if [ $# -ge 2 ]; then
+    jq -n --arg c "$1" --arg l "$2" --argjson m "$DISCORD_USER_MAP" \
+      '{content: $c, allowed_mentions: {parse: [], users: [$m[$l] // empty]}}'
+  else
+    jq -n --arg c "$1" '{content: $c, allowed_mentions: {parse: ["users"]}}'
+  fi
+}
+
+# 제출된 리뷰의 본문(최대 300자), 코드 코멘트 수, 링크
+review_detail() {
+  local body count
+  body=$(event '.review.body // ""' | tr -d '\r' | sed '/^[[:space:]]*$/d')
+  if [ "${#body}" -gt 300 ]; then body="${body:0:300}…"; fi
+  [ -z "$body" ] || sed 's/^/> /' <<< "$body"
+  count=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/reviews/$(event '.review.id')/comments" --jq '.[].id' | wc -l | tr -d ' ')
+  if [ "$count" -gt 0 ]; then
+    echo "[코드 코멘트 ${count}개 보기](<$(event '.review.html_url')>)"
+  else
+    echo "[리뷰 보기](<$(event '.review.html_url')>)"
+  fi
 }
 
 # 기본 토큰으로 지정한 리뷰어는 review_requested 이벤트를 만들지 않아 나중에 알 수 없다.
@@ -161,6 +202,7 @@ wait_for_reviewers() {
 }
 
 PR_JSON=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+REVIEWS_JSON=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/reviews" | jq -cs 'add // []')
 
 # ---------- 저장된 Discord 메타데이터 조회 ----------
 
@@ -173,6 +215,9 @@ META=$(sed -nE 's/.*<!-- discord-pr-bot: (\{[^}]*\}) -->.*/\1/p' <<< "$BOT_COMME
 STATUS=""
 if [ "$STATE" = "closed" ]; then
   if [ "$MERGED" = "true" ]; then STATUS="✅ 머지 완료"; else STATUS="🗑️ 머지 없이 종료됨"; fi
+# 필요한 승인 수는 브랜치 규칙에 따라 GitHub이 판단한다.
+elif [ "$(gh pr view "$PR_NUMBER" --repo "$REPO" --json reviewDecision --jq '.reviewDecision')" = "APPROVED" ]; then
+  STATUS="$APPROVED_STATUS"
 fi
 
 # ---------- 최초 알림: 부모 메시지 + 스레드 생성 ----------
@@ -247,16 +292,23 @@ CHANNEL_ID=$(jq -r '.channel_id' <<< "$META")
 MESSAGE_ID=$(jq -r '.message_id' <<< "$META")
 THREAD_ID=$(jq -r '.thread_id' <<< "$META")
 
+# 승인 완료 알림을 한 번만 보내기 위해, 카드를 갱신하기 전에 이미 승인 완료로 표시돼 있었는지 확인한다.
+WAS_APPROVED=false
+if [ "$ACTION" = "submitted" ]; then
+  WAS_APPROVED=$(discord GET "/channels/$CHANNEL_ID/messages/$MESSAGE_ID" \
+    | jq --arg s "$APPROVED_STATUS" '(.content // "") | split("\n") | index($s) != null')
+fi
+
 RESP=$(discord PATCH "/channels/$CHANNEL_ID/messages/$MESSAGE_ID" "$(message_json "$(build_message "$STATUS")")")
 [ -n "$(jq -r '.id // empty' <<< "$RESP")" ] || { echo "Discord update failed: $RESP"; exit 1; }
 
 REPLY=""
+NOTIFY=()
 case "$ACTION" in
   review_requested)
     REVIEWER=$(event '.requested_reviewer.login // .requested_team.name // empty')
     # 이미 리뷰를 남긴 사람에게 다시 요청했다면 리뷰 반영 후 재요청이다
-    REVIEW_COUNT=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/reviews" \
-      | jq -s --arg r "$REVIEWER" '[.[][] | select(.user.login == $r)] | length')
+    REVIEW_COUNT=$(jq --arg r "$REVIEWER" '[.[] | select(.user.login == $r)] | length' <<< "$REVIEWS_JSON")
     if [ "$REVIEW_COUNT" -gt 0 ]; then
       REPLY="🔁 리뷰 재요청: $(mention "$REVIEWER")"
     # PR 을 열 때 지정된 리뷰어의 첫 요청은 GitHub 가 opened 와 함께 보내는 이벤트라,
@@ -268,6 +320,22 @@ case "$ACTION" in
   review_request_removed)
     REVIEWER=$(event '.requested_reviewer.login // .requested_team.name // empty')
     REPLY="➖ 리뷰 요청 해제: $(mention "${REVIEWER:-unknown}")"
+    ;;
+  submitted)
+    REVIEWER=$(event '.review.user.login')
+    # 작성자가 리뷰 코멘트에 답글을 달아도 리뷰 이벤트가 오므로 알리지 않는다.
+    if [ "$REVIEWER" != "$AUTHOR" ]; then
+      NOTIFY=("$AUTHOR")
+      case "$(event '.review.state | ascii_downcase')" in
+        approved) REPLY="👍 승인: $(mention "$REVIEWER") → $(mention "$AUTHOR")" ;;
+        changes_requested) REPLY="🛠️ 수정 요청: $(mention "$REVIEWER") → $(mention "$AUTHOR")" ;;
+        *) REPLY="💬 리뷰 달림: $(mention "$REVIEWER") → $(mention "$AUTHOR")" ;;
+      esac
+      REPLY+=$'\n'"$(review_detail)"
+      if [ "$STATUS" = "$APPROVED_STATUS" ] && [ "$WAS_APPROVED" = "false" ]; then
+        REPLY+=$'\n\n'"$APPROVED_STATUS! 필요한 승인을 모두 받았습니다."
+      fi
+    fi
     ;;
   synchronize)
     SHA=$(event '.pull_request.head.sha')
@@ -287,7 +355,7 @@ if [ "$ACTION" = "reopened" ]; then
 fi
 
 if [ -n "$REPLY" ]; then
-  RESP=$(discord POST "/channels/$THREAD_ID/messages" "$(message_json "$REPLY")")
+  RESP=$(discord POST "/channels/$THREAD_ID/messages" "$(message_json "$REPLY" ${NOTIFY[@]+"${NOTIFY[@]}"})")
   [ -n "$(jq -r '.id // empty' <<< "$RESP")" ] || { echo "Discord thread reply failed: $RESP"; exit 1; }
 fi
 
