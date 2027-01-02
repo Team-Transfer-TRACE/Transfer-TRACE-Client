@@ -26,7 +26,7 @@ export function Radio({ children, badge, className, ...props }: RadioProps) {
         {children}
       </span>
       {badge && (
-        <span className="rounded-sm bg-selected-bg px-1.5 py-[1.5px] typo-caption text-selected-text">
+        <span className="inline-flex h-5.75 items-center rounded-sm bg-selected-bg px-1.5 typo-caption text-selected-text">
           {badge}
         </span>
       )}
