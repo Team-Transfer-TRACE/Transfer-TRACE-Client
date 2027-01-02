@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 리뷰 요청을 받고 24시간이 지나도록 리뷰하지 않은 PR을 모아 Discord 채널에 한 번에 알린다.
+# 리뷰 요청을 받고 12시간이 지나도록 리뷰하지 않은 PR을 모아 Discord 채널에 한 번에 알린다.
 # 아직 리뷰하지 않은 사람만 멘션하고, 승인이 끝난 PR과 draft PR은 제외한다.
 set -euo pipefail
 
@@ -8,7 +8,7 @@ if [ -z "${DISCORD_BOT_TOKEN:-}" ] || [ -z "${DISCORD_CHANNEL_ID:-}" ]; then
   exit 0
 fi
 
-WAIT_HOURS=24
+WAIT_HOURS=12
 MAX_PRS=8 # Discord 메시지 2000자 제한을 넘지 않는 개수
 [ -n "${DISCORD_USER_MAP:-}" ] || DISCORD_USER_MAP='{}'
 
@@ -51,7 +51,7 @@ MESSAGE=$(jq -c --argjson map "$DISCORD_USER_MAP" --argjson now "${NOW:-$(date +
   | if length == 0 then empty else
       (.[:$max]) as $shown
       | {content: (["⏰ **리뷰를 기다리는 PR \(length)개**"]
-          + ($shown | map("- [#\(.number) \(.title)](<\(.url)>) · \(($now - .since) / 86400 | floor)일째 · "
+          + ($shown | map("- [#\(.number) \(.title)](<\(.url)>) · \((($now - .since) / 3600 | floor) | if . < 24 then "\(.)시간째" else "\(. / 24 | floor)일째" end) · "
               + (.reviewers | map(if $map[.] then "<@\($map[.])>" else "@\(.)" end) | join(", "))))
           + (if length > $max then ["- 외 \(length - $max)개"] else [] end) | join("\n")),
          allowed_mentions: {parse: [], users: ([$shown[].reviewers[] | $map[.] // empty] | unique)}}
