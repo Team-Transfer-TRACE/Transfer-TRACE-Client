@@ -13,22 +13,28 @@ on:
       - closed
   pull_request_review:
     types: [submitted]
+  # 승인된 PR의 CI가 끝나면 머지 가능 여부를 다시 확인한다.
+  workflow_run:
+    workflows: [웹 CI]
+    types: [completed]
 
 permissions: {}
 
 # 같은 PR의 이벤트를 하나씩 처리해 스레드가 중복 생성되지 않게 한다.
 # 기본값(single)은 대기 중인 실행을 취소하므로, 알림이 빠지지 않도록 모두 대기시킨다.
 concurrency:
-  group: discord-pr-bot-${{ github.event.pull_request.number }}
+  group: discord-pr-bot-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
   cancel-in-progress: false
   queue: max
 
 jobs:
   notify:
     name: 디스코드 알림
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.pull_requests[0]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read # CI 결과 확인
       contents: read
       issues: read
       pull-requests: write # 메시지·스레드 id를 저장하는 댓글 작성

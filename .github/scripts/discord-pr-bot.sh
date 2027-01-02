@@ -17,11 +17,20 @@ REPO_NAME="${REPO#*/}"
 AUTO_REVIEWER_COUNT=3 # auto-assign.yml의 REVIEWER_COUNT와 같게 유지한다.
 WAIT_SECONDS="${WAIT_SECONDS:-5}"
 APPROVED_STATUS="🎉 승인 완료"
+READY_STATUS="🚀 머지 가능"
 [ -n "${DISCORD_USER_MAP:-}" ] || DISCORD_USER_MAP='{}'
 
 event() { jq -r "$1" "$GITHUB_EVENT_PATH"; }
 # 자동 지정된 리뷰어·라벨은 이벤트 JSON에 없으므로 PR의 현재 값을 조회해 읽는다.
 live() { jq -r "$1" <<< "$PR_JSON"; }
+
+# CI 완료 이벤트에는 PR 정보가 번호만 있으므로, PR을 조회해 다른 이벤트와 같은 형태로 만든다.
+if [ "$(event '.workflow_run != null')" = "true" ]; then
+  PR_EVENT=$(mktemp)
+  gh api "repos/$REPO/pulls/$(event '.workflow_run.pull_requests[0].number')" \
+    | jq '{action: "ci_completed", pull_request: .}' > "$PR_EVENT"
+  GITHUB_EVENT_PATH="$PR_EVENT"
+fi
 
 ACTION=$(event '.action')
 PR_NUMBER=$(event '.pull_request.number')
@@ -201,6 +210,27 @@ wait_for_reviewers() {
   echo "::warning::리뷰어 자동 지정을 기다렸지만 ${AUTO_REVIEWER_COUNT}명이 되지 않아 현재 상태로 알립니다."
 }
 
+# 승인된 PR이 머지되려면 더 필요한 것을 나열한다. 없으면 빈 값이다.
+# CI는 브랜치 규칙의 필수 항목이 아니어서 GitHub의 머지 가능 여부에 반영되지 않으므로 직접 확인한다.
+merge_blockers() {
+  local ci out=""
+  # GitHub이 충돌 여부를 계산하는 동안에는 mergeable이 null이다.
+  for _ in {1..5}; do
+    [ "$(live '.mergeable')" = "null" ] || break
+    sleep "$WAIT_SECONDS"
+    PR_JSON=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+  done
+  case "$(live '.mergeable')" in
+    true) ;;
+    false) out+="충돌 해결"$'\n' ;;
+    *) out+="충돌 여부 확인"$'\n' ;;
+  esac
+  ci=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$(live '.head.sha')&event=pull_request&per_page=1" \
+    --jq '.workflow_runs[0].conclusion // ""')
+  [ "$ci" = "success" ] || out+="CI 통과"$'\n'
+  [ -z "$out" ] || printf '%s' "$out" | join_lines
+}
+
 PR_JSON=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
 REVIEWS_JSON=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/reviews" | jq -cs 'add // []')
 
@@ -213,11 +243,13 @@ META=$(sed -nE 's/.*<!-- discord-pr-bot: (\{[^}]*\}) -->.*/\1/p' <<< "$BOT_COMME
 
 # 닫힌 PR의 본문을 수정해도 상태 표시가 사라지지 않도록, 이벤트가 아닌 PR 상태로 판단한다.
 STATUS=""
+BLOCKERS=""
 if [ "$STATE" = "closed" ]; then
   if [ "$MERGED" = "true" ]; then STATUS="✅ 머지 완료"; else STATUS="🗑️ 머지 없이 종료됨"; fi
 # 필요한 승인 수는 브랜치 규칙에 따라 GitHub이 판단한다.
 elif [ "$(gh pr view "$PR_NUMBER" --repo "$REPO" --json reviewDecision --jq '.reviewDecision')" = "APPROVED" ]; then
-  STATUS="$APPROVED_STATUS"
+  BLOCKERS=$(merge_blockers)
+  if [ -z "$BLOCKERS" ]; then STATUS="$READY_STATUS"; else STATUS="$APPROVED_STATUS"; fi
 fi
 
 # ---------- 최초 알림: 부모 메시지 + 스레드 생성 ----------
@@ -292,11 +324,12 @@ CHANNEL_ID=$(jq -r '.channel_id' <<< "$META")
 MESSAGE_ID=$(jq -r '.message_id' <<< "$META")
 THREAD_ID=$(jq -r '.thread_id' <<< "$META")
 
-# 승인 완료 알림을 한 번만 보내기 위해, 카드를 갱신하기 전에 이미 승인 완료로 표시돼 있었는지 확인한다.
-WAS_APPROVED=false
-if [ "$ACTION" = "submitted" ]; then
-  WAS_APPROVED=$(discord GET "/channels/$CHANNEL_ID/messages/$MESSAGE_ID" \
-    | jq --arg s "$APPROVED_STATUS" '(.content // "") | split("\n") | index($s) != null')
+# 승인 완료와 머지 가능 알림을 한 번씩만 보내기 위해, 카드를 갱신하기 전에 표시돼 있던 상태를 읽는다.
+PREV_STATUS=""
+if [ "$STATUS" = "$APPROVED_STATUS" ] || [ "$STATUS" = "$READY_STATUS" ]; then
+  PREV_STATUS=$(discord GET "/channels/$CHANNEL_ID/messages/$MESSAGE_ID" \
+    | jq -r --arg a "$APPROVED_STATUS" --arg r "$READY_STATUS" \
+      '[(.content // "") | split("\n")[] | select(. == $a or . == $r)][0] // ""')
 fi
 
 RESP=$(discord PATCH "/channels/$CHANNEL_ID/messages/$MESSAGE_ID" "$(message_json "$(build_message "$STATUS")")")
@@ -332,8 +365,9 @@ case "$ACTION" in
         *) REPLY="💬 리뷰 달림: $(mention "$REVIEWER") → $(mention "$AUTHOR")" ;;
       esac
       REPLY+=$'\n'"$(review_detail)"
-      if [ "$STATUS" = "$APPROVED_STATUS" ] && [ "$WAS_APPROVED" = "false" ]; then
+      if [ -n "$STATUS" ] && [ "$STATE" = "open" ] && [ -z "$PREV_STATUS" ]; then
         REPLY+=$'\n\n'"$APPROVED_STATUS! 필요한 승인을 모두 받았습니다."
+        [ -z "$BLOCKERS" ] || REPLY+=$'\n'"머지 전에 필요한 것: $BLOCKERS"
       fi
     fi
     ;;
@@ -348,6 +382,12 @@ case "$ACTION" in
   reopened) REPLY="🔄 PR이 다시 열렸습니다." ;;
   ready_for_review) REPLY="👀 리뷰 준비가 완료되었습니다." ;;
 esac
+
+# 승인, 충돌, CI를 모두 통과한 순간에 알린다. 새 커밋을 푸시하면 CI가 끝난 뒤 다시 알린다.
+if [ "$STATUS" = "$READY_STATUS" ] && [ "$PREV_STATUS" != "$READY_STATUS" ]; then
+  if [ -n "$REPLY" ]; then REPLY+=$'\n'; else NOTIFY=("$AUTHOR"); fi
+  REPLY+="$READY_STATUS! 충돌이 없고 CI도 통과했습니다. $(mention "$AUTHOR")"
+fi
 
 # 다시 열리면 보관을 풀고 이름의 ✅/🗑️ 표시를 뗀다(답글보다 먼저)
 if [ "$ACTION" = "reopened" ]; then
