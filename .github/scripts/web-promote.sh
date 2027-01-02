@@ -46,7 +46,10 @@ tag="$TAG_PREFIX$next"
 
 # 둘 중 하나라도 거부되면 모두 취소해, 배포되지 않은 버전의 태그가 남지 않게 한다.
 git tag "$tag"
+pushed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 git push --atomic origin "HEAD:refs/heads/main" "refs/tags/$tag"
+# 배포 알림 작업(discord-deploy.sh)에서 사용한다.
+printf 'tag=%s\nsha=%s\npushed_at=%s\n' "$tag" "$(git rev-parse HEAD)" "$pushed_at" >> "${GITHUB_OUTPUT:-/dev/null}"
 echo "${latest:-첫 배포} → $tag ($(git rev-parse --short HEAD))"
 
 # 이전 태그 이후에 머지된 PR 제목으로 릴리즈 노트를 만든다.
